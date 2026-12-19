@@ -614,7 +614,7 @@ END SUB
 
 FUNCTION PyluaExe()
     # Path of the pylua launcher for the Run buttons
-    IF ARGV.count() > 0 AND ARGV[0].endswith("pylua.py") THEN
+    IF SYS.argv.count() > 0 AND SYS.argv[0].endswith("pylua.py") THEN
         RETURN ARGV[0]
     END IF
     HERE = OS.path.dirname(SYS.argv[0])
