@@ -9111,8 +9111,6 @@ def _demo_wizard():
         alert("Wizard completed!", alert_type="info")
 
 
-if __name__ == "__main__":
-    _demo()
 
 # PATCHED: _RatingEvent is defined once, not per click.
 class _RatingEvent:
@@ -9268,3 +9266,5 @@ try:
     _install_set_prop_refresh()
 except Exception:
     pass
+if __name__ == "__main__":
+    _demo()
