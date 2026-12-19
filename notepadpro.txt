@@ -102,7 +102,9 @@ SUB ScanFunctions()
     FOR K IN Keys DO
         FuncLines.pop(K)
     END FOR
+    State["funcs"] = []
     IF Ed == "" THEN
+        RefreshFuncList()
         G.statusbar_set("win", "${TabCount()} tab(s)", 2)
         RETURN
     END IF
@@ -150,8 +152,27 @@ SUB ScanFunctions()
             FuncLines[Label] = I
         END IF
     END FOR
-    G.set_prop("funclist", "items", Names)
+    State["funcs"] = Names
+    RefreshFuncList()
     G.statusbar_set("win", "${TabCount()} tab(s), ${len(Names)} function(s)", 2)
+END SUB
+
+FUNCTION FilteredFuncs()
+    Query = G.widget_get_value("navsearch")
+    IF Query == NULL OR Query == "" THEN
+        RETURN State["funcs"]
+    END IF
+    Hits = []
+    FOR L IN State["funcs"] DO
+        IF L.lower().find(Query.lower()) >= 0 THEN
+            Hits.append(L)
+        END IF
+    END FOR
+    RETURN Hits
+END FUNCTION
+
+SUB RefreshFuncList()
+    G.set_prop("funclist", "items", FilteredFuncs())
 END SUB
 
 SUB JumpToFunction(E)
@@ -730,6 +751,8 @@ G.splitter_add("navpane", "main", orientation="vertical")
 G.splitter_split("main", -190, mode="vertical")
 
 G.heading("nav_title", owner="navpane", text="Function Navigator", level=3, border=8)
+G.searchbox("navsearch", owner="navpane",
+            placeholder="Filter functions...", on_change=RefreshFuncList)
 G.listbox("funclist", owner="navpane", items=[], on_select=JumpToFunction)
 
 G.tabview("tabs", owner="editpane", style="top", expand=true)
