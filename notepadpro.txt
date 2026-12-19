@@ -359,6 +359,79 @@ SUB FocusSearch(E)
     G.widget_focus("search")
 END SUB
 
+SUB FocusReplace(E)
+    G.widget_focus("replace")
+END SUB
+
+SUB ReplaceOne(E)
+    Ed = ActiveEd()
+    IF Ed == "" THEN
+        RETURN
+    END IF
+    Pat = G.widget_get_value("search")
+    IF Pat == NULL OR Pat == "" THEN
+        G.statusbar_set("win", "Type a search term", 0)
+        RETURN
+    END IF
+    Text = G.editor_get_text(Ed)
+    Sel = G.editor_get_sel(Ed)
+    Start = 0
+    IF Sel != NULL THEN
+        Start = Sel[0]
+    END IF
+    EndP = Start
+    IF Sel != NULL THEN
+        EndP = Sel[1]
+    END IF
+    IF Start != EndP AND Text[Start:EndP] == Pat THEN
+        G.editor_insert(Ed, Rep_of(Pat))
+        G.statusbar_set("win", "Replaced 1 occurrence", 0)
+        RETURN
+    END IF
+    Hit = Text.find(Pat, Start)
+    IF Hit < 0 THEN
+        Hit = Text.find(Pat, 0)
+    END IF
+    IF Hit < 0 THEN
+        G.statusbar_set("win", "Not found: ${Pat}", 0)
+        RETURN
+    END IF
+    G.editor_set_sel(Ed, Hit, Hit + len(Pat))
+    G.statusbar_set("win", "Match selected - Replace to substitute", 0)
+END SUB
+
+SUB Rep_of(Pat)
+    RETURN G.widget_get_value("replace")
+END SUB
+
+SUB ReplaceAll(E)
+    Ed = ActiveEd()
+    IF Ed == "" THEN
+        RETURN
+    END IF
+    Pat = G.widget_get_value("search")
+    Rep = G.widget_get_value("replace")
+    IF Pat == NULL OR Pat == "" THEN
+        G.statusbar_set("win", "Type a search term", 0)
+        RETURN
+    END IF
+    Text = G.editor_get_text(Ed)
+    Idx = Text.find(Pat)
+    Count = 0
+    WHILE Idx >= 0 DO
+        Text = Text[0:Idx] + Rep + Text[Idx + len(Pat):]
+        Idx = Text.find(Pat, Idx + len(Rep))
+        Count = Count + 1
+    END WHILE
+    IF Count == 0 THEN
+        G.statusbar_set("win", "Not found: ${Pat}", 0)
+        RETURN
+    END IF
+    G.editor_set_text(Ed, Text)
+    UpdateStatus(NULL)
+    G.statusbar_set("win", "Replaced ${Count} occurrence(s)", 0)
+END SUB
+
 # ----------------------------------------------------------------------------
 # File operations (act on the active tab)
 # ----------------------------------------------------------------------------
@@ -722,6 +795,7 @@ G.menu_item("miTimeDate", "mEdit", "Time/&Date\tF5", InsertTimeDate)
 G.menu("mSearch", "win", "&Search")
 G.menu_item("miFind", "mSearch", "&Find...\tCtrl+F", FocusSearch)
 G.menu_item("miFindNext", "mSearch", "Find &Next\tF3", FindNext)
+G.menu_item("miReplace", "mSearch", "Find &Replace...\tCtrl+H", FocusReplace)
 G.menu_item("miClearFind", "mSearch", "&Clear Search\tEsc", ClearSearch)
 
 G.menu("mView", "win", "&View")
@@ -740,7 +814,7 @@ FOR L IN LangLabels DO
     G.menu_item("miLang_" + L, "mLang", L, PickLang, kind="radio")
 END FOR
 
-G.toolbar("tb", "win", style="flat")
+G.toolbar("tb", "win", style="horz_text")
 G.toolbar_button("tb_new", "tb", "New", NULL, NewTab, "New tab (Ctrl+T)", "button", "new")
 G.toolbar_button("tb_open", "tb", "Open", NULL, OpenTab, "Open in new tab (Ctrl+O)", "button", "open")
 G.toolbar_button("tb_save", "tb", "Save", NULL, SaveFile, "Save (Ctrl+S)", "button", "save")
@@ -769,6 +843,11 @@ G.searchbox("search", owner="searchbar", placeholder="Find in current tab (Enter
             on_search=DoFind, on_cancel=ClearSearch, expand=true)
 G.button("btn_find", owner="searchbar", text="Find Next", on_click=FindNext)
 G.button("btn_clear", owner="searchbar", text="Clear", on_click=ClearSearch)
+G.box(name="replacebar", owner="editpane", orientation="horizontal", border=6)
+G.searchbox("replace", owner="replacebar", placeholder="Replace with...",
+            expand=true)
+G.button("btn_repl", owner="replacebar", text="Replace", on_click=ReplaceOne)
+G.button("btn_replall", owner="replacebar", text="Replace All", on_click=ReplaceAll)
 
 G.tabview("tabs", owner="editpane", style="top", expand=true)
 G.bind("tabs", "page_changed", OnTabChanged)
