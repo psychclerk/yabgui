@@ -52,6 +52,7 @@ exercises most of the API.
 """
 
 from __future__ import annotations
+__version__ = "1.1.0"
 
 import json
 import os
@@ -1599,6 +1600,9 @@ def splitter_split(name: str, sash_position: int = 200,
         if not sp.IsSplit():
             w1 = sp.GetWindow1()
             w2 = sp.GetWindow2()
+            if w2 is None:
+                # pane was hidden via splitter_unsplit(): restore it
+                w2 = getattr(sp, "_yabgui_last_pane2", None)
             if w1 and w2:
                 if mode == "vertical":
                     sp.SplitVertically(w1, w2, sash_position)
@@ -1617,7 +1621,36 @@ def splitter_sash(name: str, position: int) -> None:
 def splitter_unsplit(name: str) -> None:
     sp = _engine.widgets.get(name)
     if isinstance(sp, wx.SplitterWindow) and sp.IsSplit():
+        try:
+            sp._yabgui_last_pane2 = sp.GetWindow2()
+        except Exception:
+            pass
         sp.Unsplit()
+
+
+def splitter_ratio(name: str, ratio: float = 0.8) -> bool:
+    """Keep the splitter's first pane at a fixed fraction of the width/height
+    when the window is resized (the rest goes to the second pane)."""
+    sp = _engine.widgets.get(name)
+    if not isinstance(sp, wx.SplitterWindow):
+        return False
+
+    def _apply():
+        try:
+            cw = sp.GetClientSize().GetWidth()
+            if cw > 50:
+                sp.SetSashPosition(int(cw * float(ratio)))
+        except Exception:
+            pass
+
+    def _on_size(evt):
+        _apply()
+        evt.Skip()
+
+    sp.Bind(wx.EVT_SIZE, _on_size)
+    _apply()
+    wx.CallAfter(_apply)
+    return True
 
 
 def spacer(name: str, owner: str, size: int = 10, proportion: int = 0) -> None:
@@ -5328,7 +5361,9 @@ def _editor_resize_ln_margin(w) -> None:
         digits = len(str(nlines))
         # STC_STYLE_LINENUMBER is the font used to draw the gutter, so measure
         # a run of '9's at that style for a width that fits any line number.
-        sample = "9" * max(2, digits)
+        # Always reserve room for at least 5 digits so the gutter width is
+        # stable while typing.
+        sample = "9" * max(5, digits)
         width = w.TextWidth(_stc.STC_STYLE_LINENUMBER, sample)
         # pad a little for the right gap; never shrink below the initial pad
         w.SetMarginWidth(0, max(_scale(28), int(width) + _scale(8)))
@@ -5690,6 +5725,135 @@ def editor_set_wrap(name: str, mode: str = "word") -> bool:
         except Exception:
             return False
     return False
+
+
+def editor_set_linenums(name: str, shown: bool = True) -> bool:
+    """Show or hide the line-number gutter (margin 0) of an editor."""
+    w = _engine.widgets.get(name)
+    if w is None or not _is_stc(w):
+        return False
+    try:
+        if shown:
+            _editor_resize_ln_margin(w)
+        else:
+            w.SetMarginWidth(0, 0)
+        return True
+    except Exception:
+        return False
+
+
+def editor_set_scheme(name: str, scheme: dict) -> bool:
+    """Apply a colour scheme to an editor. `scheme` is a dict that may
+    contain: keyword, comment, string, number, operator, background,
+    foreground (colour strings). Re-styles the editor immediately."""
+    w = _engine.widgets.get(name)
+    if w is None or not _is_stc(w):
+        return False
+    try:
+        w._yabgui_pal = {
+            "keyword": scheme.get("keyword", "#0000ff"),
+            "comment": scheme.get("comment", "#008000"),
+            "string": scheme.get("string", "#a31515"),
+            "number": scheme.get("number", "#098658"),
+            "operator": scheme.get("operator", "#000000"),
+            "preproc": scheme.get("preproc", "#7a3e9d"),
+            "line_hl": scheme.get("line_hl", "#e8eef7"),
+        }
+        w.StyleSetBackground(_stc.STC_STYLE_DEFAULT,
+                             _wx_colour(scheme.get("background", "#ffffff")))
+        w.StyleSetForeground(_stc.STC_STYLE_DEFAULT,
+                             _wx_colour(scheme.get("foreground", "#000000")))
+        w.StyleClearAll()
+        _editor_style_lex(w, getattr(w, "_yabgui_lang", "python"))
+        w.Colourise(0, -1)
+        return True
+    except Exception:
+        return False
+
+
+def editor_set_fold(name: str, shown: bool = True) -> bool:
+    """Show or hide the code-folding margin (with its +/- block markers)."""
+    w = _engine.widgets.get(name)
+    if w is None or not _is_stc(w):
+        return False
+    try:
+        if not shown:
+            w.SetMarginWidth(1, 0)
+            return True
+        w.SetMarginType(1, _stc.STC_MARGIN_SYMBOL)
+        w.SetMarginMask(1, _stc.STC_MASK_FOLDERS)
+        w.SetMarginSensitive(1, True)
+        w.SetMarginWidth(1, _scale(16))
+        w.SetProperty("fold", "1")
+        w.SetProperty("fold.comment", "1")
+        w.SetProperty("fold.compact", "1")
+        w.MarkerDefine(_stc.STC_MARKNUM_FOLDER, _stc.STC_MARK_BOXPLUS, "white", "black")
+        w.MarkerDefine(_stc.STC_MARKNUM_FOLDEROPEN, _stc.STC_MARK_BOXMINUS, "white", "black")
+        w.MarkerDefine(_stc.STC_MARKNUM_FOLDERSUB, _stc.STC_MARK_VLINE, "white", "black")
+        w.MarkerDefine(_stc.STC_MARKNUM_FOLDERMIDTAIL, _stc.STC_MARK_TCORNER, "white", "black")
+        w.MarkerDefine(_stc.STC_MARKNUM_FOLDERTAIL, _stc.STC_MARK_TCORNER, "white", "black")
+        w.MarkerDefine(_stc.STC_MARKNUM_FOLDEROPENMID, _stc.STC_MARK_BOXMINUS, "white", "black")
+        w.MarkerDefine(_stc.STC_MARKNUM_FOLDEREND, _stc.STC_MARK_BOXPLUS, "white", "black")
+        w.Colourise(0, -1)
+        return True
+    except Exception:
+        return False
+
+
+def _on_margin_click(evt) -> None:
+    """Margin click: toggle a breakpoint marker on the clicked line."""
+    try:
+        w = evt.GetEventObject()
+        line = evt.GetLine()
+        if w.MarkerGet(line) & 1:
+            w.MarkerDelete(line, 1)
+        else:
+            w.MarkerAdd(line, 1)
+    except Exception:
+        pass
+
+
+def editor_set_breakpoints(name: str, enabled: bool = True) -> bool:
+    """Toggle breakpoint support for an editor: clicking the line-number
+    gutter toggles a red breakpoint marker on that line."""
+    w = _engine.widgets.get(name)
+    if w is None or not _is_stc(w):
+        return False
+    try:
+        if enabled:
+            w.SetMarginSensitivity(0, True)
+            w.Bind(_stc.EVT_STC_MARGINCLICK, _on_margin_click)
+            w.MarkerDefine(1, _stc.STC_MARK_CIRCLE, "#ffffff", "#c62828")
+        w._yabgui_breakpoints_enabled = bool(enabled)
+        return True
+    except Exception:
+        return False
+
+
+def editor_toggle_breakpoint(name: str, line: int) -> bool:
+    """Toggle a breakpoint marker on `line` (0-based). Returns the new state."""
+    w = _engine.widgets.get(name)
+    if w is None or not _is_stc(w):
+        return False
+    try:
+        if w.MarkerGet(int(line)) & 2:
+            w.MarkerDelete(int(line), 1)
+            return False
+        w.MarkerAdd(int(line), 1)
+        return True
+    except Exception:
+        return False
+
+
+def editor_breakpoints(name: str):
+    """Return the 0-based line numbers that currently carry a breakpoint."""
+    w = _engine.widgets.get(name)
+    if w is None or not _is_stc(w):
+        return []
+    try:
+        return [i for i in range(w.GetLineCount()) if w.MarkerGet(i) & 2]
+    except Exception:
+        return []
 
 
 def editor_focus(name: str) -> bool:
@@ -8072,6 +8236,23 @@ def _find_flags_to_kwargs(flags: int) -> Dict[str, bool]:
     }
 
 
+def _highlight_match(w, start, length) -> None:
+    """Show a find match with a visible indicator highlight (drawn even when
+    the editor does not have keyboard focus)."""
+    if w is None or length is None or length <= 0:
+        return
+    try:
+        if not hasattr(w, "IndicatorSetStyle"):
+            return
+        w.IndicatorSetStyle(1, _stc.STC_INDIC_ROUNDBOX)
+        w.IndicatorSetForeground(1, wx.Colour(255, 170, 0, 190))
+        w.SetIndicatorCurrent(1)
+        w.IndicatorClearRange(0, w.GetTextLength())
+        w.IndicatorFillRange(start, length)
+    except Exception:
+        pass
+
+
 def _do_find(target_name: str, query: str, flags: int,
              replace_str: Optional[str] = None, replace_all: bool = False
              ) -> int:
@@ -8123,8 +8304,14 @@ def _do_find(target_name: str, query: str, flags: int,
     if idx >= 0:
         if hasattr(w, "SetSelection"):
             w.SetSelection(idx, idx + len(needle))
-        if hasattr(w, "ShowPosition"):
-            w.ShowPosition(idx)
+        _highlight_match(w, idx, len(needle))
+        try:
+            if hasattr(w, "ScrollCaret"):
+                w.ScrollCaret()
+            elif hasattr(w, "EnsureCaretVisible"):
+                w.EnsureCaretVisible()
+        except Exception:
+            pass
         matches = 1
     return matches
 
@@ -8150,6 +8337,7 @@ def _do_replace(target_name: str, query: str, flags: int,
     else:
         w.SetValue(w.GetValue()[:frm] + replace_str + w.GetValue()[to:])
     w.SetSelection(frm, frm + len(replace_str))
+    _highlight_match(w, frm, len(replace_str))
     return 1
 
 
