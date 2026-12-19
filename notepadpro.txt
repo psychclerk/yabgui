@@ -746,11 +746,6 @@ G.menu_item("miRescan", "mView", "Rescan &Functions\tF4", RescanNow)
 G.menu("mHelp", "win", "&Help")
 G.menu_item("miAbout", "mHelp", "&About", AboutApp)
 
-G.menu("mLang", "win", "&Language")
-G.menu_item("miSchDark", "mLang", "PyLua Dark", PickScheme,
-            kind="radio", checked=true)
-G.menu_item("miSchLight", "mLang", "PyLua Light", PickScheme,
-            kind="radio", checked=false)
 
 G.toolbar("tb", "win", style="horz_text")
 G.toolbar_button("tb_new", "tb", "New", NULL, NewTab, "New tab (Ctrl+T)", "button", "new")
