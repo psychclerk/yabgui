@@ -245,16 +245,25 @@ SUB ApplySchemeAll()
     END FOR
 END SUB
 
-SUB PickScheme(E)
-    L = E.GetString()
-    IF L == NULL OR L == "" THEN
-        RETURN
-    END IF
-    IF ThemeKeys.get(L) == NULL THEN
-        RETURN
-    END IF
-    State["scheme"] = ThemeKeys[L]
+SUB ApplyTheme(Name)
+    State["scheme"] = Name
     ApplySchemeAll()
+END SUB
+
+SUB PickLight(E)
+    ApplyTheme("light")
+END SUB
+
+SUB PickMonokai(E)
+    ApplyTheme("monokai")
+END SUB
+
+SUB PickQbasic(E)
+    ApplyTheme("qbasic")
+END SUB
+
+SUB PickDark(E)
+    ApplyTheme("dark")
 END SUB
 
 # ----------------------------------------------------------------------------
@@ -754,13 +763,13 @@ G.menu_item("miBps", "mView", "&Breakpoints", ToggleBps,
 G.menu_item("miRescan", "mView", "Rescan &Functions\tF4", RescanNow)
 
 G.menu("mTheme", "win", "&Theme")
-G.menu_item("miThLight", "mTheme", "&Light", PickScheme,
+G.menu_item("miThLight", "mTheme", "&Light", PickLight,
             kind="radio", checked=true)
-G.menu_item("miThMonokai", "mTheme", "&Monokai", PickScheme,
+G.menu_item("miThMonokai", "mTheme", "&Monokai", PickMonokai,
             kind="radio", checked=false)
-G.menu_item("miThQbasic", "mTheme", "&QBasic", PickScheme,
+G.menu_item("miThQbasic", "mTheme", "&QBasic", PickQbasic,
             kind="radio", checked=false)
-G.menu_item("miThDark", "mTheme", "&Dark", PickScheme,
+G.menu_item("miThDark", "mTheme", "&Dark", PickDark,
             kind="radio", checked=false)
 
 G.menu("mHelp", "win", "&Help")
