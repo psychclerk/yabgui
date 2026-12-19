@@ -621,7 +621,7 @@ SUB RunFile(E)
         RETURN
     END IF
     SaveTab(N)
-    SP.Popen([SYS.executable, State["tabs"][N]["path"]])
+    SP.Popen([SYS.executable, SYS.argv[0], State["tabs"][N]["path"]])
     G.statusbar_set("win", "Running ${BaseTitle(N)}...", 0)
 END SUB
 
