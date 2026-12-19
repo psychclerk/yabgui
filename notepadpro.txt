@@ -27,6 +27,8 @@
 
 import yabgui AS G
 import time AS TIME
+import subprocess AS SP
+import sys AS SYS
 
 # ----------------------------------------------------------------------------
 # State
@@ -206,115 +208,42 @@ FUNCTION RegisterPlugin(Label, Exts, Lang)
     RETURN true
 END FUNCTION
 
-FUNCTION ExtOf(Path)
-    IF Path == "" THEN
-        RETURN ""
-    END IF
-    P = Path.replace("\\", "/")
-    Cut = P.rfind("/") + 1
-    P = P[Cut:]
-    Dot = P.rfind(".")
-    IF Dot < 0 THEN
-        RETURN ""
-    END IF
-    RETURN P[Dot:].lower()
-END FUNCTION
+# highlight schemes: editor colour themes applied via the Language menu
+Schemes = {"pylua-dark": {"keyword": "#569cd6", "comment": "#6a9955",
+                          "string": "#ce9178", "number": "#b5cea8",
+                          "operator": "#d4d4d4", "background": "#1e1e1e",
+                          "foreground": "#d4d4d4"},
+           "pylua-light": {"keyword": "#0000ff", "comment": "#008000",
+                           "string": "#a31515", "number": "#098658",
+                           "operator": "#000000", "background": "#ffffff",
+                           "foreground": "#000000"}}
+SchemeColors = Schemes["pylua-dark"]
 
-FUNCTION SniffLabel(Text)
-    IF Text == NULL THEN
-        RETURN ""
-    END IF
-    Lines = Text.split("\n")
-    N = len(Lines)
-    IF N > 80 THEN
-        N = 80
-    END IF
-    I = 0
-    WHILE I < N DO
-        L = Lines[I].strip()
-        IF L.startswith("FUNCTION ") OR L.startswith("SUB ") OR L.startswith("END FUNCTION") OR L.startswith("END SUB") THEN
-            RETURN "PyLua BASIC"
-        END IF
-        IF L.startswith("def ") OR L.startswith("class ") OR L.startswith("import ") THEN
-            RETURN "Python"
-        END IF
-        I = I + 1
-    END WHILE
-    RETURN ""
-END FUNCTION
-
-FUNCTION DetectLabel(Path, Text)
-    Sniff = SniffLabel(Text)
-    IF Sniff != "" THEN
-        RETURN Sniff
-    END IF
-    Ext = ExtOf(Path)
-    IF Ext != "" THEN
-        Labels = list(State["plugins"].keys())
-        FOR L IN Labels DO
-            IF Ext IN State["plugins"][L]["exts"] THEN
-                RETURN L
-            END IF
-        END FOR
-    END IF
-    RETURN "Plain Text"
-END FUNCTION
-
-FUNCTION LangOf(N)
-    IF State["langmode"] != "auto" THEN
-        RETURN State["langmode"]
-    END IF
-    Path = ""
-    IF N != "" THEN
-        Path = State["tabs"][N]["path"]
-    END IF
-    RETURN DetectLabel(Path)
-END FUNCTION
-
-SUB ApplyLanguage(N)
-    IF N == "" THEN
-        RETURN
-    END IF
-    Ed = State["tabs"][N]["ed"]
-    Label = DetectLabel(G.editor_get_text(Ed), State["tabs"][N]["path"])
-    IF State["plugins"].get(Label) == NULL THEN
-        RETURN
-    END IF
-    State["langlabel"] = Label
-    TRY
-        G.editor_set_language(Ed, State["plugins"][Label]["lang"])
-        G.statusbar_set("win", "Language: ${Label}", 0)
-    CATCH Err
-        PRINT("Notepad Pro: highlighting failed: " + string(Err))
-        G.alert("Syntax highlighting is unavailable:\n${Err}", "Highlighting", "warning")
-    END TRY
+SUB ApplyScheme(Ed)
+    G.editor_set_scheme(Ed, SchemeColors)
 END SUB
 
-SUB ApplyLanguageAll()
+# apply the pylua scheme to every tab that already exists
+FOR I = 0, TabCount() - 1 DO
+    ApplyScheme(State["tabs"][State["order"][I]]["ed"])
+END FOR
+
+SUB ApplySchemeAll()
     FOR I = 0, TabCount() - 1 DO
-        ApplyLanguage(State["order"][I])
+        ApplyScheme(State["tabs"][State["order"][I]]["ed"])
     END FOR
 END SUB
 
-SUB LangAuto(E)
-    State["langmode"] = "auto"
-    ApplyLanguageAll()
-    ScanFunctions()
-    G.statusbar_set("win", "Language: auto-detect by extension", 0)
-END SUB
-
-SUB PickLang(E)
+SUB PickScheme(E)
     L = E.GetString()
     IF L == NULL OR L == "" THEN
         RETURN
     END IF
-    IF State["plugins"].get(L) == NULL THEN
+    IF State["schemes"].get(L) == NULL THEN
         RETURN
     END IF
-    State["langmode"] = L
-    ApplyLanguageAll()
-    ScanFunctions()
-    G.statusbar_set("win", "Language: ${L}", 0)
+    State["scheme"] = L
+    ApplySchemeAll()
 END SUB
 
 # ----------------------------------------------------------------------------
@@ -456,14 +385,14 @@ FUNCTION DoNewTab(Text, Title, Path)
     G.tabview_add(Tab, "tabs", text=Title)
     State["tabs"][Tab] = {"ed": Ed, "path": Path, "dirty": false,
                           "label": Title, "clean": Text}
-    G.editor(Ed, owner=Tab, value=Text, language="text", theme="light",
+    G.editor(Ed, owner=Tab, value=Text, language="pylua", theme="light",
              line_numbers=true, fold=false, on_change=MarkDirty)
     Mode = "none"
     IF State["wrap"] THEN
         Mode = "word"
     END IF
     G.editor_set_wrap(Ed, Mode)
-    ApplyLanguage(Tab)
+    ApplyScheme(Tab)
     State["order"].append(Tab)
     G.tabview_select("tabs", TabCount() - 1)
     State["active"] = TabCount() - 1
@@ -532,9 +461,10 @@ SUB OpenHere(E)
         F.close()
         State["tabs"][N]["path"] = P
         LoadIntoTab(N, Text)
-        ApplyLanguage(N)
+        ApplyScheme(ActiveEd())
         ScanFunctions()
-        G.statusbar_set("win", "Opened ${P} (${DetectLabel(P)})", 0)
+        G.recent_files_add(P)
+        G.statusbar_set("win", "Opened ${P}", 0)
     CATCH Err
         G.alert("Could not open\n" + P + "\n\n" + Err, "Open failed", "error")
     END TRY
@@ -681,6 +611,54 @@ SUB AboutApp(E)
     G.alert("Notepad Pro\n\nA multi-tab text editor written in the pylua\nBASIC dialect, built entirely with the yabgui API.\n\nTabs, toolbar, function navigator, search bar,\nstatus bar - no wx code anywhere.", "About Notepad Pro")
 END SUB
 
+SUB RunFile(E)
+    IF TabCount() == 0 THEN
+        RETURN
+    END IF
+    N = ActiveName()
+    IF State["tabs"][N]["path"] == "" THEN
+        G.statusbar_set("win", "Save the file first (Ctrl+S) to run it", 0)
+        RETURN
+    END IF
+    SaveTab(N)
+    SP.Popen([SYS.executable, State["tabs"][N]["path"]])
+    G.statusbar_set("win", "Running ${BaseTitle(N)}...", 0)
+END SUB
+
+SUB RunJitFile(E)
+    IF TabCount() == 0 THEN
+        RETURN
+    END IF
+    N = ActiveName()
+    IF State["tabs"][N]["path"] == "" THEN
+        G.statusbar_set("win", "Save the file first (Ctrl+S) to run it", 0)
+        RETURN
+    END IF
+    SaveTab(N)
+    SP.Popen([SYS.executable, SYS.argv[0], "--jit", State["tabs"][N]["path"]])
+    G.statusbar_set("win", "Running ${BaseTitle(N)} (jit)...", 0)
+END SUB
+
+SUB RunSilentFile(E)
+    IF TabCount() == 0 THEN
+        RETURN
+    END IF
+    N = ActiveName()
+    IF State["tabs"][N]["path"] == "" THEN
+        G.statusbar_set("win", "Save the file first (Ctrl+S) to run it", 0)
+        RETURN
+    END IF
+    SaveTab(N)
+    IF OS.name == "nt" THEN
+        SP.Popen([SYS.executable, State["tabs"][N]["path"]],
+                 creationflags=134217728)
+    ELSE
+        SP.Popen([SYS.executable, State["tabs"][N]["path"]],
+                 stdout=SP.DEVNULL, stderr=SP.DEVNULL)
+    END IF
+    G.statusbar_set("win", "Running ${BaseTitle(N)} (no output window)...", 0)
+END SUB
+
 SUB ToggleLinenums(E)
     State["linenums"] = NOT State["linenums"]
     FOR I = 0, TabCount() - 1 DO
@@ -724,21 +702,6 @@ SUB OnTabChanged(E)
         UpdateStatus(NULL)
     END IF
 END SUB
-
-# ----------------------------------------------------------------------------
-# Register language plugins (highlighting via the yabgui editor)
-# ----------------------------------------------------------------------------
-RegisterPlugin("PyLua BASIC", [".bas", ".pylua", ".basic", ".yab"], "pylua")
-RegisterPlugin("Python", [".py", ".pyw"], "python")
-RegisterPlugin("C/C++", [".c", ".cpp", ".h", ".hpp"], "cpp")
-RegisterPlugin("JavaScript", [".js", ".mjs"], "javascript")
-RegisterPlugin("HTML", [".html", ".htm"], "html")
-RegisterPlugin("XML", [".xml"], "xml")
-RegisterPlugin("CSS", [".css"], "css")
-RegisterPlugin("SQL", [".sql"], "sql")
-RegisterPlugin("JSON", [".json"], "json")
-RegisterPlugin("Markdown", [".md", ".markdown"], "text")
-RegisterPlugin("Plain Text", [".txt", ".log", ".ini", ".cfg"], "text")
 
 # ----------------------------------------------------------------------------
 # Build the UI
@@ -788,13 +751,10 @@ G.menu("mHelp", "win", "&Help")
 G.menu_item("miAbout", "mHelp", "&About", AboutApp)
 
 G.menu("mLang", "win", "&Language")
-G.menu_item("miLangAuto", "mLang", "&Auto-Detect by Extension", LangAuto,
+G.menu_item("miSchDark", "mLang", "PyLua Dark", PickScheme,
             kind="radio", checked=true)
-G.menu_item("miLangSep", "mLang", "-", NULL, kind="separator")
-LangLabels = list(State["plugins"].keys())
-FOR L IN LangLabels DO
-    G.menu_item("miLang_" + L, "mLang", L, PickLang, kind="radio")
-END FOR
+G.menu_item("miSchLight", "mLang", "PyLua Light", PickScheme,
+            kind="radio", checked=false)
 
 G.toolbar("tb", "win", style="horz_text")
 G.toolbar_button("tb_new", "tb", "New", NULL, NewTab, "New tab (Ctrl+T)", "button", "new")
@@ -808,6 +768,10 @@ G.toolbar_button("tb_cut", "tb", "Cut", NULL, DoCut, "Cut (Ctrl+X)", "button", "
 G.toolbar_button("tb_copy", "tb", "Copy", NULL, DoCopy, "Copy (Ctrl+C)", "button", "copy")
 G.toolbar_button("tb_paste", "tb", "Paste", NULL, DoPaste, "Paste (Ctrl+V)", "button", "paste")
 G.toolbar_button("tb_sep3", "tb", "", NULL, NULL, "", "separator")
+G.toolbar_button("tb_run", "tb", "Run", NULL, RunFile, "Run this file (F5)", "button", "execute")
+G.toolbar_button("tb_jit", "tb", "Run JIT", NULL, RunJitFile, "Run transpiled (jit)", "button", "run")
+G.toolbar_button("tb_silent", "tb", "Silent", NULL, RunSilentFile, "Run without console output", "button", "stop")
+G.toolbar_button("tb_sep4", "tb", "", NULL, NULL, "", "separator")
 G.toolbar_button("tb_find", "tb", "Find", NULL, ShowFind, "Find / Replace (Ctrl+F)", "button", "find")
 
 G.statusbar("win", 3, [-1, 150, 240], "Ready")
@@ -817,6 +781,7 @@ G.splitter_add("editpane", "main", orientation="vertical")
 G.splitter_add("navpane", "main", orientation="vertical")
 WinW = G.window_get("win", "size")[0]
 G.splitter_split("main", int(WinW * 0.85), mode="vertical")
+G.splitter_ratio("main", 0.8)
 
 G.heading("nav_title", owner="navpane", text="Function Navigator", level=3, border=8)
 G.searchbox("navsearch", owner="navpane",
