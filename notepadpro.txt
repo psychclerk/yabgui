@@ -634,7 +634,7 @@ END SUB
 FUNCTION PyluaExe()
     # Path of the pylua launcher for the Run buttons
     IF len(SYS.argv) > 0 AND SYS.argv[0].endswith("pylua.py") THEN
-        RETURN SYS.argv[0]
+        RETURN OS.path.abspath(SYS.argv[0])
     END IF
     HERE = OS.path.dirname(SYS.argv[0])
     CAND = OS.path.join(HERE, "pylua.py")
@@ -657,7 +657,7 @@ SUB RunFile(E)
     Cmd = "Run: python pylua.py " + State["tabs"][N]["path"]
     PRINT(Cmd)
     G.statusbar_set("win", Cmd, 0)
-    SP.Popen([SYS.executable, PyluaExe(), State["tabs"][N]["path"]])
+    SP.Popen([SYS.executable, PyluaExe(), OS.path.abspath(State["tabs"][N]["path"])])
 END SUB
 
 SUB RunJitFile(E)
@@ -670,7 +670,7 @@ SUB RunJitFile(E)
         RETURN
     END IF
     SaveTab(N)
-    SP.Popen([SYS.executable, PyluaExe(), "--jit", State["tabs"][N]["path"]])
+    SP.Popen([SYS.executable, PyluaExe(), "--jit", OS.path.abspath(State["tabs"][N]["path"])])
     G.statusbar_set("win", "Running ${BaseTitle(N)} (jit)...", 0)
 END SUB
 
