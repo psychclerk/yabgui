@@ -22,7 +22,6 @@
 # ============================================================================
 
 import yabgui AS G
-import wx AS WX
 import os AS OS
 import time AS TIME
 import tempfile AS TF
@@ -52,47 +51,35 @@ FUNCTION SlowTask(progress)
 END FUNCTION
 
 # ----------------------------------------------------------------------------
-# PNG assets generated at runtime (yabgui ships no binaries) - wx interop demo
-# ----------------------------------------------------------------------------
+# PNG assets generated at runtime with yabgui's off-screen image API
+# (image_new / image_text / image_circle / image_rect / image_save) - no wx code
 FUNCTION DemoAssets()
     Result = {}
     TRY
         Dir = OS.path.join(TF.gettempdir(), "yabgui_basic_assets")
         OS.makedirs(Dir, exist_ok=true)
 
-        SplashBmp = WX.Bitmap(260, 150)
-        Dc = WX.MemoryDC(SplashBmp)
-        Dc.SetBackground(WX.Brush(WX.Colour(30, 41, 59)))
-        Dc.Clear()
-        Dc.SetTextForeground(WX.WHITE)
-        Dc.SetFont(WX.Font(24, WX.FONTFAMILY_SWISS, WX.FONTSTYLE_NORMAL, WX.FONTWEIGHT_BOLD))
-        Dc.DrawText("yabgui", 32, 34)
-        Dc.SetFont(WX.Font(10, WX.FONTFAMILY_SWISS, WX.FONTSTYLE_NORMAL, WX.FONTWEIGHT_NORMAL))
-        Dc.DrawText("Professional GUI API - BASIC demo", 32, 84)
-        Dc.DrawText("Loading widgets...", 32, 104)
-        Dc.SelectObject(WX.NullBitmap)
-        P = OS.path.join(Dir, "splash.png")
-        IF SplashBmp.SaveFile(P, WX.BITMAP_TYPE_PNG) THEN
-            Result["splash"] = P
+        IF G.image_new("splash", 260, 150, "#1e293b") THEN
+            G.image_text("splash", 32, 34, "yabgui", "#ffffff", 24, true)
+            G.image_text("splash", 32, 84, "Professional GUI API - BASIC demo", "#ffffff", 10)
+            G.image_text("splash", 32, 104, "Loading widgets...", "#ffffff", 10)
+            P = OS.path.join(Dir, "splash.png")
+            IF G.image_save("splash", P) THEN
+                Result["splash"] = P
+            END IF
+            G.image_free("splash")
         END IF
 
-        Photo = WX.Bitmap(320, 200)
-        Dc = WX.MemoryDC(Photo)
-        Dc.SetBackground(WX.Brush(WX.Colour(14, 165, 233)))
-        Dc.Clear()
-        Dc.SetBrush(WX.Brush(WX.Colour(250, 204, 21)))
-        Dc.SetPen(WX.Pen(WX.Colour(250, 204, 21)))
-        Dc.DrawCircle(240, 50, 28)
-        Dc.SetBrush(WX.Brush(WX.Colour(34, 197, 94)))
-        Dc.SetPen(WX.Pen(WX.Colour(22, 163, 74)))
-        Dc.DrawRectangle(20, 110, 280, 70)
-        Dc.SetBrush(WX.Brush(WX.Colour(239, 68, 68)))
-        Dc.DrawRectangle(40, 90, 60, 40)
-        Dc.DrawRectangle(120, 70, 60, 60)
-        Dc.SelectObject(WX.NullBitmap)
-        P = OS.path.join(Dir, "photo.png")
-        IF Photo.SaveFile(P, WX.BITMAP_TYPE_PNG) THEN
-            Result["photo"] = P
+        IF G.image_new("photo", 320, 200, "#0ea5e9") THEN
+            G.image_circle("photo", 240, 50, 28, "#facc15", true)
+            G.image_rect("photo", 20, 110, 280, 70, "#22c55e", true)
+            G.image_rect("photo", 40, 90, 60, 40, "#ef4444", true)
+            G.image_rect("photo", 120, 70, 60, 60, "#ef4444", true)
+            P = OS.path.join(Dir, "photo.png")
+            IF G.image_save("photo", P) THEN
+                Result["photo"] = P
+            END IF
+            G.image_free("photo")
         END IF
     CATCH E
         PASS
@@ -100,7 +87,6 @@ FUNCTION DemoAssets()
     RETURN Result
 END FUNCTION
 
-# ----------------------------------------------------------------------------
 # Wizard (Help menu) - same 3 pages as _demo_wizard
 # ----------------------------------------------------------------------------
 SUB WizardWelcome(V)

@@ -374,6 +374,32 @@ def script_mode_check():
                     proc.kill()
 check("python yabgui.py runs as a script", script_mode_check)
 
+def image_api_check():
+    import tempfile
+    # Off-screen image generation API: create, draw, save, verify PNG, free.
+    tmp = tempfile.mkdtemp(prefix="yabgui_img_")
+    p1 = os.path.join(tmp, "smoke.png")
+    p2 = os.path.join(tmp, "smoke.jpg")
+    ok = g.image_new("t1", 120, 80, "#1e293b")
+    assert ok, "image_new returned False"
+    assert g.image_text("t1", 10, 10, "smoke", "#ffffff", 12, True)
+    assert g.image_rect("t1", 5, 40, 30, 20, "#ef4444", True)
+    assert g.image_circle("t1", 90, 40, 15, "#facc15", True)
+    assert g.image_line("t1", 0, 79, 119, 79, "#22c55e", 2)
+    assert g.image_save("t1", p1) and os.path.isfile(p1) and os.path.getsize(p1) > 0
+    assert g.image_save("t1", p2, "jpg") and os.path.isfile(p2) and os.path.getsize(p2) > 0
+    assert g.image_free("t1")
+    assert not g.image_save("t1", p1), "save after free must fail"
+    # Drawing on a non-existent name is a guarded no-op, not a crash.
+    assert not g.image_rect("missing", 0, 0, 5, 5)
+    # Saved file loads back into an image() widget inside a real window.
+    g.window_open(name="t1_win", title="img api")
+    w = g.image(name="t1_view", owner="t1_win", path=p1)
+    assert w is not None
+    g.window_close("t1_win")
+check("image_new/text/rect/circle/line/save/free API", image_api_check)
+
+
 fails = [r for r in results if r[1] == "FAIL"]
 for name, status, err in results:
     print(f"[{status:4}] {name}" + (f" -> {err}" if err else ""))

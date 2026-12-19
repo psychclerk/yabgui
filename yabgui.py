@@ -152,6 +152,7 @@ class _Engine:
         self.find_data: Dict[str, wx.FindReplaceData] = {}
         self.tray_icons: Dict[str, wx.adv.TaskBarIcon] = {}
         self.drop_targets: Dict[str, wx.FileDropTarget] = {}
+        self.images: Dict[str, Any] = {}
         self.html_history: Dict[str, List[str]] = {}
         self.html_history_pos: Dict[str, int] = {}
         self.theme: str = "light"
@@ -6252,6 +6253,151 @@ def markdown_editor_export_html(name: str, path: str,
 # ==============================================================================
 # Image viewer (zoom / pan / fit)
 # ==============================================================================
+
+# ---- Off-screen image generation (callers never touch wx) ------------------
+
+def _image_type_of(path: str, fmt: str = "") -> int:
+    import os as _os
+    ext = (fmt or _os.path.splitext(str(path))[1]).lower()
+    return {".png": wx.BITMAP_TYPE_PNG, ".jpg": wx.BITMAP_TYPE_JPEG,
+            ".jpeg": wx.BITMAP_TYPE_JPEG, ".bmp": wx.BITMAP_TYPE_BMP,
+            ".gif": wx.BITMAP_TYPE_GIF, ".tif": wx.BITMAP_TYPE_TIF,
+            ".tiff": wx.BITMAP_TYPE_TIF, ".xpm": wx.BITMAP_TYPE_XPM,
+            }.get(ext, wx.BITMAP_TYPE_PNG)
+
+
+def image_new(name: str, width: int, height: int, bg: str = "#ffffff") -> bool:
+    """Create an off-screen drawing surface registered under `name`.
+
+    Draw on it with image_line / image_rect / image_circle / image_text,
+    then persist it with image_save(path) and release it with image_free().
+    Coordinates are logical pixels (DPI-scaled automatically).
+    """
+    try:
+        _engine.ensure_app()
+        w, h = max(1, int(_scale(width))), max(1, int(_scale(height)))
+        bmp = wx.Bitmap(w, h)
+        dc = wx.MemoryDC(bmp)
+        dc.SetBackground(wx.Brush(_wx_colour(bg)))
+        dc.Clear()
+        dc.SelectObject(wx.NullBitmap)
+        _engine.images[name] = {"bmp": bmp, "w": int(width), "h": int(height)}
+        return True
+    except Exception:
+        return False
+
+
+def _image_dc_of(name: str):
+    rec = _engine.images.get(name)
+    if rec is None:
+        return None, None
+    try:
+        return rec, wx.MemoryDC(rec["bmp"])
+    except Exception:
+        return None, None
+
+
+def _image_done(dc) -> None:
+    try:
+        dc.SelectObject(wx.NullBitmap)
+    except Exception:
+        pass
+
+
+def image_clear(name: str, color: str = "#ffffff") -> bool:
+    rec, dc = _image_dc_of(name)
+    if dc is None:
+        return False
+    try:
+        dc.SetBackground(wx.Brush(_wx_colour(color)))
+        dc.Clear()
+    except Exception:
+        pass
+    _image_done(dc)
+    return True
+
+
+def image_line(name: str, x1: int, y1: int, x2: int, y2: int,
+               color: str = "#000000", width: int = 1) -> bool:
+    rec, dc = _image_dc_of(name)
+    if dc is None:
+        return False
+    try:
+        dc.SetPen(wx.Pen(_wx_colour(color), max(1, int(_scale(width)))))
+        dc.DrawLine(int(_scale(x1)), int(_scale(y1)),
+                    int(_scale(x2)), int(_scale(y2)))
+    except Exception:
+        pass
+    _image_done(dc)
+    return True
+
+
+def image_rect(name: str, x: int, y: int, w: int, h: int,
+               color: str = "#000000", fill: bool = False) -> bool:
+    rec, dc = _image_dc_of(name)
+    if dc is None:
+        return False
+    try:
+        col = _wx_colour(color)
+        dc.SetPen(wx.Pen(col))
+        dc.SetBrush(wx.Brush(col) if fill else wx.Brush(wx.Colour(0, 0, 0, 0)))
+        dc.DrawRectangle(int(_scale(x)), int(_scale(y)),
+                         max(1, int(_scale(w))), max(1, int(_scale(h))))
+    except Exception:
+        pass
+    _image_done(dc)
+    return True
+
+
+def image_circle(name: str, x: int, y: int, r: int,
+                 color: str = "#000000", fill: bool = False) -> bool:
+    rec, dc = _image_dc_of(name)
+    if dc is None:
+        return False
+    try:
+        col = _wx_colour(color)
+        dc.SetPen(wx.Pen(col))
+        dc.SetBrush(wx.Brush(col) if fill else wx.Brush(wx.Colour(0, 0, 0, 0)))
+        dc.DrawCircle(int(_scale(x)), int(_scale(y)), max(1, int(_scale(r))))
+    except Exception:
+        pass
+    _image_done(dc)
+    return True
+
+
+def image_text(name: str, x: int, y: int, text: str, color: str = "#000000",
+               font_size: int = 12, bold: bool = False) -> bool:
+    rec, dc = _image_dc_of(name)
+    if dc is None:
+        return False
+    try:
+        weight = wx.FONTWEIGHT_BOLD if bold else wx.FONTWEIGHT_NORMAL
+        dc.SetFont(wx.Font(max(6, int(_scale(font_size))), wx.FONTFAMILY_SWISS,
+                           wx.FONTSTYLE_NORMAL, weight))
+        dc.SetTextForeground(_wx_colour(color))
+        dc.DrawText(str(text), int(_scale(x)), int(_scale(y)))
+    except Exception:
+        pass
+    _image_done(dc)
+    return True
+
+
+def image_save(name: str, path: str, fmt: str = "") -> bool:
+    """Save a generated image to a file (type from the extension unless fmt
+    is given, e.g. 'png'). Returns True on success."""
+    rec = _engine.images.get(name)
+    if rec is None:
+        return False
+    try:
+        return bool(rec["bmp"].SaveFile(str(path), _image_type_of(path, fmt)))
+    except Exception:
+        return False
+
+
+def image_free(name: str) -> bool:
+    """Release a generated image (frees its bitmap)."""
+    return _engine.images.pop(name, None) is not None
+
 
 def image(name: str, owner: str = "", path: str = "",
           proportion: int = 0, expand: bool = False, border: int = 0,
