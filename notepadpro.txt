@@ -632,12 +632,20 @@ SUB AboutApp(E)
 END SUB
 
 FUNCTION PyluaExe()
-    # Path of the pylua launcher for the Run buttons
-    IF len(SYS.argv) > 0 AND SYS.argv[0].endswith("pylua.py") THEN
+    # Locate the pylua launcher: walk up from the running script, then
+    # try the working directory
+    IF SYS.argv[0].endswith("pylua.py") THEN
         RETURN OS.path.abspath(SYS.argv[0])
     END IF
-    HERE = OS.path.dirname(SYS.argv[0])
-    CAND = OS.path.join(HERE, "pylua.py")
+    D = OS.path.dirname(OS.path.abspath(SYS.argv[0]))
+    FOR I = 0, 4 DO
+        CAND = OS.path.join(D, "pylua.py")
+        IF OS.path.exists(CAND) THEN
+            RETURN CAND
+        END IF
+        D = OS.path.dirname(D)
+    END FOR
+    CAND = OS.path.join(OS.getcwd(), "pylua.py")
     IF OS.path.exists(CAND) THEN
         RETURN CAND
     END IF
