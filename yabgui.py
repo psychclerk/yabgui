@@ -1635,16 +1635,21 @@ def splitter_ratio(name: str, ratio: float = 0.8) -> bool:
     if not isinstance(sp, wx.SplitterWindow):
         return False
 
-    def _on_size(evt):
+    def _apply():
         try:
             cw = sp.GetClientSize().GetWidth()
             if cw > 50:
                 sp.SetSashPosition(int(cw * float(ratio)))
         except Exception:
             pass
+
+    def _on_size(evt):
+        _apply()
         evt.Skip()
 
     sp.Bind(wx.EVT_SIZE, _on_size)
+    _apply()
+    wx.CallAfter(_apply)
     return True
 
 
@@ -5732,6 +5737,35 @@ def editor_set_linenums(name: str, shown: bool = True) -> bool:
             _editor_resize_ln_margin(w)
         else:
             w.SetMarginWidth(0, 0)
+        return True
+    except Exception:
+        return False
+
+
+def editor_set_scheme(name: str, scheme: dict) -> bool:
+    """Apply a colour scheme to an editor. `scheme` is a dict that may
+    contain: keyword, comment, string, number, operator, background,
+    foreground (colour strings). Re-styles the editor immediately."""
+    w = _engine.widgets.get(name)
+    if w is None or not _is_stc(w):
+        return False
+    try:
+        w._yabgui_pal = {
+            "keyword": scheme.get("keyword", "#0000ff"),
+            "comment": scheme.get("comment", "#008000"),
+            "string": scheme.get("string", "#a31515"),
+            "number": scheme.get("number", "#098658"),
+            "operator": scheme.get("operator", "#000000"),
+            "preproc": scheme.get("preproc", "#7a3e9d"),
+            "line_hl": scheme.get("line_hl", "#e8eef7"),
+        }
+        w.StyleSetBackground(_stc.STC_STYLE_DEFAULT,
+                             _wx_colour(scheme.get("background", "#ffffff")))
+        w.StyleSetForeground(_stc.STC_STYLE_DEFAULT,
+                             _wx_colour(scheme.get("foreground", "#000000")))
+        w.StyleClearAll()
+        _editor_style_lex(w, getattr(w, "_yabgui_lang", "python"))
+        w.Colourise(0, -1)
         return True
     except Exception:
         return False
