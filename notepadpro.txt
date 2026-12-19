@@ -34,8 +34,6 @@ import time AS TIME
 State = {"next": 0, "active": 0, "order": [], "tabs": {}, "wrap": true,
          "plugins": {}, "langmode": "auto"}
 FuncLines = {}          # function name -> 0-based line (active tab)
-FindState = {"last": "", "pos": 0}
-
 WILDCARD = "Text files (*.txt)|*.txt|All files (*.*)|*.*"
 
 # ----------------------------------------------------------------------------
@@ -153,7 +151,7 @@ SUB ScanFunctions()
         END IF
     END FOR
     G.set_prop("funclist", "items", Names)
-    G.statusbar_set("win", "${TabCount()} tab(s), ${len(Names)} function(s), ${LangOf(ActiveName())}", 2)
+    G.statusbar_set("win", "${TabCount()} tab(s), ${len(Names)} function(s)", 2)
 END SUB
 
 SUB JumpToFunction(E)
@@ -194,17 +192,26 @@ FUNCTION ExtOf(Path)
     RETURN P[Dot:].lower()
 END FUNCTION
 
-FUNCTION DetectLabel(Path)
+FUNCTION DetectLabel(Path, Text)
     Ext = ExtOf(Path)
-    IF Ext == "" THEN
+    IF Ext != "" THEN
+        Labels = list(State["plugins"].keys())
+        FOR L IN Labels DO
+            IF Ext IN State["plugins"][L]["exts"] THEN
+                RETURN L
+            END IF
+        END FOR
+    END IF
+    # no usable extension: sniff the content
+    IF Text == NULL THEN
         RETURN "Plain Text"
     END IF
-    Labels = list(State["plugins"].keys())
-    FOR L IN Labels DO
-        IF Ext IN State["plugins"][L]["exts"] THEN
-            RETURN L
-        END IF
-    END FOR
+    IF Text.startswith("FUNCTION ") OR Text.startswith("SUB ") THEN
+        RETURN "PyLua BASIC"
+    END IF
+    IF Text.startswith("#!") OR Text.startswith("import ") OR Text.startswith("def ") THEN
+        RETURN "Python"
+    END IF
     RETURN "Plain Text"
 END FUNCTION
 
@@ -223,11 +230,14 @@ SUB ApplyLanguage(N)
     IF N == "" THEN
         RETURN
     END IF
-    Label = LangOf(N)
+    Ed = State["tabs"][N]["ed"]
+    Label = DetectLabel(G.editor_get_text(Ed), State["tabs"][N]["path"])
     IF State["plugins"].get(Label) == NULL THEN
         RETURN
     END IF
-    G.editor_set_language(State["tabs"][N]["ed"], State["plugins"][Label]["lang"])
+    State["langlabel"] = Label
+    G.editor_set_language(Ed, State["plugins"][Label]["lang"])
+    G.statusbar_set("win", "Language: ${Label}", 0)
 END SUB
 
 SUB ApplyLanguageAll()
@@ -315,121 +325,8 @@ END SUB
 # ----------------------------------------------------------------------------
 # Find / search bar
 # ----------------------------------------------------------------------------
-SUB DoFind(E)
-    Ed = ActiveEd()
-    IF Ed == "" THEN
-        RETURN
-    END IF
-    Pat = G.widget_get_value("search")
-    IF Pat == NULL OR Pat == "" THEN
-        G.statusbar_set("win", "Type a search term", 0)
-        RETURN
-    END IF
-    Text = G.editor_get_text(Ed)
-    Sel = G.editor_get_sel(Ed)
-    From = 0
-    IF Sel != NULL THEN
-        From = Sel[1]
-    END IF
-    Hit = Text.find(Pat, From)
-    IF Hit < 0 THEN
-        Hit = Text.find(Pat, 0)
-        IF Hit < 0 THEN
-            G.statusbar_set("win", "Not found: ${Pat}", 0)
-            RETURN
-        END IF
-        G.statusbar_set("win", "Search wrapped", 0)
-    END IF
-    G.editor_set_sel(Ed, Hit, Hit + len(Pat))
-    FindState["pos"] = Hit
-    FindState["last"] = Pat
-    UpdateStatus(NULL)
-END SUB
-
-SUB FindNext(E)
-    DoFind(E)
-END SUB
-
-SUB ClearSearch(E)
-    G.widget_set_value("search", "")
-    G.widget_focus(ActiveEd())
-END SUB
-
-SUB FocusSearch(E)
-    G.widget_focus("search")
-END SUB
-
-SUB FocusReplace(E)
-    G.widget_focus("replace")
-END SUB
-
-SUB ReplaceOne(E)
-    Ed = ActiveEd()
-    IF Ed == "" THEN
-        RETURN
-    END IF
-    Pat = G.widget_get_value("search")
-    IF Pat == NULL OR Pat == "" THEN
-        G.statusbar_set("win", "Type a search term", 0)
-        RETURN
-    END IF
-    Text = G.editor_get_text(Ed)
-    Sel = G.editor_get_sel(Ed)
-    Start = 0
-    IF Sel != NULL THEN
-        Start = Sel[0]
-    END IF
-    EndP = Start
-    IF Sel != NULL THEN
-        EndP = Sel[1]
-    END IF
-    IF Start != EndP AND Text[Start:EndP] == Pat THEN
-        G.editor_insert(Ed, Rep_of(Pat))
-        G.statusbar_set("win", "Replaced 1 occurrence", 0)
-        RETURN
-    END IF
-    Hit = Text.find(Pat, Start)
-    IF Hit < 0 THEN
-        Hit = Text.find(Pat, 0)
-    END IF
-    IF Hit < 0 THEN
-        G.statusbar_set("win", "Not found: ${Pat}", 0)
-        RETURN
-    END IF
-    G.editor_set_sel(Ed, Hit, Hit + len(Pat))
-    G.statusbar_set("win", "Match selected - Replace to substitute", 0)
-END SUB
-
-SUB Rep_of(Pat)
-    RETURN G.widget_get_value("replace")
-END SUB
-
-SUB ReplaceAll(E)
-    Ed = ActiveEd()
-    IF Ed == "" THEN
-        RETURN
-    END IF
-    Pat = G.widget_get_value("search")
-    Rep = G.widget_get_value("replace")
-    IF Pat == NULL OR Pat == "" THEN
-        G.statusbar_set("win", "Type a search term", 0)
-        RETURN
-    END IF
-    Text = G.editor_get_text(Ed)
-    Idx = Text.find(Pat)
-    Count = 0
-    WHILE Idx >= 0 DO
-        Text = Text[0:Idx] + Rep + Text[Idx + len(Pat):]
-        Idx = Text.find(Pat, Idx + len(Rep))
-        Count = Count + 1
-    END WHILE
-    IF Count == 0 THEN
-        G.statusbar_set("win", "Not found: ${Pat}", 0)
-        RETURN
-    END IF
-    G.editor_set_text(Ed, Text)
-    UpdateStatus(NULL)
-    G.statusbar_set("win", "Replaced ${Count} occurrence(s)", 0)
+SUB ShowFind(E)
+    G.find_replace_dialog(ActiveEd(), "Find / Replace")
 END SUB
 
 # ----------------------------------------------------------------------------
@@ -793,10 +690,7 @@ G.menu_item("miSepE3", "mEdit", "-", NULL, kind="separator")
 G.menu_item("miTimeDate", "mEdit", "Time/&Date\tF5", InsertTimeDate)
 
 G.menu("mSearch", "win", "&Search")
-G.menu_item("miFind", "mSearch", "&Find...\tCtrl+F", FocusSearch)
-G.menu_item("miFindNext", "mSearch", "Find &Next\tF3", FindNext)
-G.menu_item("miReplace", "mSearch", "Find &Replace...\tCtrl+H", FocusReplace)
-G.menu_item("miClearFind", "mSearch", "&Clear Search\tEsc", ClearSearch)
+G.menu_item("miFind", "mSearch", "&Find / Replace...\tCtrl+F", ShowFind)
 
 G.menu("mView", "win", "&View")
 G.menu_item("miWrap", "mView", "&Word Wrap", ToggleWrap, kind="check", checked=true)
@@ -826,34 +720,22 @@ G.toolbar_button("tb_cut", "tb", "Cut", NULL, DoCut, "Cut (Ctrl+X)", "button", "
 G.toolbar_button("tb_copy", "tb", "Copy", NULL, DoCopy, "Copy (Ctrl+C)", "button", "copy")
 G.toolbar_button("tb_paste", "tb", "Paste", NULL, DoPaste, "Paste (Ctrl+V)", "button", "paste")
 G.toolbar_button("tb_sep3", "tb", "", NULL, NULL, "", "separator")
-G.toolbar_button("tb_find", "tb", "Find", NULL, FocusSearch, "Focus search bar (Ctrl+F)", "button", "find")
+G.toolbar_button("tb_find", "tb", "Find", NULL, ShowFind, "Find / Replace (Ctrl+F)", "button", "find")
 
 G.statusbar("win", 3, [-1, 150, 240], "Ready")
 
 G.splitter("main", "win", orientation="horizontal", proportion=1, expand=true)
 G.splitter_add("editpane", "main", orientation="vertical")
 G.splitter_add("navpane", "main", orientation="vertical")
-G.splitter_split("main", -240, mode="vertical")
+G.splitter_split("main", -190, mode="vertical")
 
 G.heading("nav_title", owner="navpane", text="Function Navigator", level=3, border=8)
 G.listbox("funclist", owner="navpane", items=[], on_select=JumpToFunction)
 
-G.box(name="searchbar", owner="editpane", orientation="horizontal", border=6)
-G.searchbox("search", owner="searchbar", placeholder="Find in current tab (Enter, F3 = next)",
-            on_search=DoFind, on_cancel=ClearSearch, expand=true)
-G.button("btn_find", owner="searchbar", text="Find Next", on_click=FindNext)
-G.button("btn_clear", owner="searchbar", text="Clear", on_click=ClearSearch)
-G.box(name="replacebar", owner="editpane", orientation="horizontal", border=6)
-G.searchbox("replace", owner="replacebar", placeholder="Replace with...",
-            expand=true)
-G.button("btn_repl", owner="replacebar", text="Replace", on_click=ReplaceOne)
-G.button("btn_replall", owner="replacebar", text="Replace All", on_click=ReplaceAll)
-
 G.tabview("tabs", owner="editpane", style="top", expand=true)
 G.bind("tabs", "page_changed", OnTabChanged)
 
-G.shortcut("win", "Ctrl+F", FocusSearch)
-G.shortcut("win", "F3", FindNext)
+G.shortcut("win", "Ctrl+F", ShowFind)
 G.shortcut("win", "F4", RescanNow)
 
 DoNewTab("Welcome to Notepad Pro\n\n" +
