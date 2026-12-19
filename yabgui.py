@@ -5157,7 +5157,7 @@ def editor(name: str, owner: str = "", value: str = "",
                 ln_bg = "#1e1e1e" if theme == "dark" else "#f0f0f0"
                 w.StyleSetBackground(_stc.STC_STYLE_LINENUMBER, _wx_colour(ln_bg))
                 w.StyleSetForeground(_stc.STC_STYLE_LINENUMBER,
-                                     _wx_colour("#858585" if theme == "dark" else "#666666"))
+                                     _wx_colour("#000000"))
                 # initial width; re-sized by _editor_resize_ln_margin below
                 _editor_resize_ln_margin(w)
             else:
@@ -5765,6 +5765,7 @@ def editor_set_scheme(name: str, scheme: dict) -> bool:
                              _wx_colour(scheme.get("foreground", "#000000")))
         w.StyleClearAll()
         _editor_style_lex(w, getattr(w, "_yabgui_lang", "python"))
+        _force_gutter_black(w)
         w.Colourise(0, -1)
         return True
     except Exception:
@@ -5926,6 +5927,14 @@ _EDITOR_PAL = {
 }
 
 
+def _force_gutter_black(w) -> None:
+    """Keep the line-number gutter text black regardless of colour scheme."""
+    try:
+        w.StyleSetForeground(_stc.STC_STYLE_LINENUMBER, _wx_colour("#000000"))
+    except Exception:
+        pass
+
+
 def _editor_style_lex(w, lang: str) -> None:
     """(Re)apply the lexer + per-style colours of an existing Scintilla widget
     to ``lang``. Called from editor() (at creation) and editor_set_language()."""
@@ -6028,6 +6037,7 @@ def editor_set_theme(name: str, theme: str) -> bool:
         # re-apply the current language's per-style colours over the new palette
         lang = getattr(w, "_yabgui_lang", "python")
         _editor_style_lex(w, lang)
+        _force_gutter_black(w)
         w.Colourise(0, -1)
         return True
     except Exception:
