@@ -644,11 +644,20 @@ FUNCTION PyluaExe()
     RETURN SYS.argv[0]
 END FUNCTION
 
+SUB CurrentEdName()
+    # the tab the user is actually looking at right now
+    Idx = G.tabview_current("tabs")
+    IF Idx < 0 OR Idx >= TabCount() THEN
+        RETURN ActiveName()
+    END IF
+    RETURN State["order"][Idx]
+END SUB
+
 SUB RunFile(E)
     IF TabCount() == 0 THEN
         RETURN
     END IF
-    N = ActiveName()
+    N = CurrentEdName()
     IF State["tabs"][N]["path"] == "" THEN
         G.statusbar_set("win", "Save the file first (Ctrl+S) to run it", 0)
         RETURN
@@ -664,7 +673,7 @@ SUB RunJitFile(E)
     IF TabCount() == 0 THEN
         RETURN
     END IF
-    N = ActiveName()
+    N = CurrentEdName()
     IF State["tabs"][N]["path"] == "" THEN
         G.statusbar_set("win", "Save the file first (Ctrl+S) to run it", 0)
         RETURN
