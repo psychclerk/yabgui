@@ -5766,6 +5766,10 @@ def editor_set_scheme(name: str, scheme: dict) -> bool:
         w.StyleClearAll()
         _editor_style_lex(w, getattr(w, "_yabgui_lang", "python"))
         _force_gutter_black(w)
+        try:
+            w.SetCaretForeground(_wx_colour(scheme.get("foreground", "#000000")))
+        except Exception:
+            pass
         w.Colourise(0, -1)
         return True
     except Exception:
