@@ -1628,6 +1628,26 @@ def splitter_unsplit(name: str) -> None:
         sp.Unsplit()
 
 
+def splitter_ratio(name: str, ratio: float = 0.8) -> bool:
+    """Keep the splitter's first pane at a fixed fraction of the width/height
+    when the window is resized (the rest goes to the second pane)."""
+    sp = _engine.widgets.get(name)
+    if not isinstance(sp, wx.SplitterWindow):
+        return False
+
+    def _on_size(evt):
+        try:
+            cw = sp.GetClientSize().GetWidth()
+            if cw > 50:
+                sp.SetSashPosition(int(cw * float(ratio)))
+        except Exception:
+            pass
+        evt.Skip()
+
+    sp.Bind(wx.EVT_SIZE, _on_size)
+    return True
+
+
 def spacer(name: str, owner: str, size: int = 10, proportion: int = 0) -> None:
     """Insert empty space into a sizer-based container."""
     sizer = _engine.sizers.get(owner)
