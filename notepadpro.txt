@@ -154,7 +154,13 @@ SUB ScanFunctions()
     END FOR
     State["funcs"] = Names
     RefreshFuncList()
-    G.statusbar_set("win", "${TabCount()} tab(s), ${len(Names)} function(s)", 2)
+    LangTag = ""
+    IF State["langmode"] == "auto" THEN
+        LangTag = "auto"
+    ELSE
+        LangTag = State["langmode"]
+    END IF
+    G.statusbar_set("win", "${TabCount()} tab(s), ${len(Names)} function(s) [${LangTag}]", 2)
 END SUB
 
 FUNCTION FilteredFuncs()
