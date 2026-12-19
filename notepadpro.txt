@@ -12,6 +12,10 @@
 #     active tab, click to jump (rescans as you type, debounced)
 #   - Search bar (Ctrl+F): find from caret, F3 for next match, Esc cancels
 #   - Word wrap toggle, per-tab dirty markers, unsaved-change prompts
+#   - Language plugins: syntax highlighting per language (syntax via the
+#     yabgui editor), auto-detected from the file extension. The 'PyLua
+#     BASIC' plugin highlights the pylua dialect AND every yabgui API
+#     name; plugins register via RegisterPlugin(label, exts, lang).
 #
 # Dialect notes (see top of demo.txt / notepad.txt):
 #   - Builtins need parentheses; module names/attrs/kwargs lowercase
@@ -27,7 +31,8 @@ import time AS TIME
 # ----------------------------------------------------------------------------
 # State
 # ----------------------------------------------------------------------------
-State = {"next": 0, "active": 0, "order": [], "tabs": {}, "wrap": true}
+State = {"next": 0, "active": 0, "order": [], "tabs": {}, "wrap": true,
+         "plugins": {}, "langmode": "auto"}
 FuncLines = {}          # function name -> 0-based line (active tab)
 FindState = {"last": "", "pos": 0}
 
@@ -148,7 +153,7 @@ SUB ScanFunctions()
         END IF
     END FOR
     G.set_prop("funclist", "items", Names)
-    G.statusbar_set("win", "${TabCount()} tab(s), ${len(Names)} function(s)", 2)
+    G.statusbar_set("win", "${TabCount()} tab(s), ${len(Names)} function(s), ${LangOf(ActiveName())}", 2)
 END SUB
 
 SUB JumpToFunction(E)
@@ -165,6 +170,91 @@ SUB JumpToFunction(E)
         G.widget_focus(Ed)
         G.statusbar_set("win", "Jumped to ${Label}", 0)
     END IF
+END SUB
+
+# ----------------------------------------------------------------------------
+# Language plugins: label -> {"exts": [...], "lang": <yabgui lexer name>}
+# ----------------------------------------------------------------------------
+FUNCTION RegisterPlugin(Label, Exts, Lang)
+    State["plugins"][Label] = {"exts": Exts, "lang": Lang}
+    RETURN true
+END FUNCTION
+
+FUNCTION ExtOf(Path)
+    IF Path == "" THEN
+        RETURN ""
+    END IF
+    P = Path.replace("\\", "/")
+    Cut = P.rfind("/") + 1
+    P = P[Cut:]
+    Dot = P.rfind(".")
+    IF Dot < 0 THEN
+        RETURN ""
+    END IF
+    RETURN P[Dot:].lower()
+END FUNCTION
+
+FUNCTION DetectLabel(Path)
+    Ext = ExtOf(Path)
+    IF Ext == "" THEN
+        RETURN "Plain Text"
+    END IF
+    Labels = list(State["plugins"].keys())
+    FOR L IN Labels DO
+        IF Ext IN State["plugins"][L]["exts"] THEN
+            RETURN L
+        END IF
+    END FOR
+    RETURN "Plain Text"
+END FUNCTION
+
+FUNCTION LangOf(N)
+    IF State["langmode"] != "auto" THEN
+        RETURN State["langmode"]
+    END IF
+    Path = ""
+    IF N != "" THEN
+        Path = State["tabs"][N]["path"]
+    END IF
+    RETURN DetectLabel(Path)
+END FUNCTION
+
+SUB ApplyLanguage(N)
+    IF N == "" THEN
+        RETURN
+    END IF
+    Label = LangOf(N)
+    IF State["plugins"].get(Label) == NULL THEN
+        RETURN
+    END IF
+    G.editor_set_language(State["tabs"][N]["ed"], State["plugins"][Label]["lang"])
+END SUB
+
+SUB ApplyLanguageAll()
+    FOR I = 0, TabCount() - 1 DO
+        ApplyLanguage(State["order"][I])
+    END FOR
+END SUB
+
+SUB LangAuto(E)
+    State["langmode"] = "auto"
+    ApplyLanguageAll()
+    ScanFunctions()
+    G.statusbar_set("win", "Language: auto-detect by extension", 0)
+END SUB
+
+SUB PickLang(E)
+    L = E.GetString()
+    IF L == NULL OR L == "" THEN
+        RETURN
+    END IF
+    IF State["plugins"].get(L) == NULL THEN
+        RETURN
+    END IF
+    State["langmode"] = L
+    ApplyLanguageAll()
+    ScanFunctions()
+    G.statusbar_set("win", "Language: ${L}", 0)
 END SUB
 
 # ----------------------------------------------------------------------------
@@ -353,6 +443,7 @@ FUNCTION DoNewTab(Text, Title, Path)
         Mode = "word"
     END IF
     G.editor_set_wrap(Ed, Mode)
+    ApplyLanguage(Tab)
     State["order"].append(Tab)
     G.tabview_select("tabs", TabCount() - 1)
     State["active"] = TabCount() - 1
@@ -421,8 +512,9 @@ SUB OpenHere(E)
         F.close()
         State["tabs"][N]["path"] = P
         LoadIntoTab(N, Text)
+        ApplyLanguage(N)
         ScanFunctions()
-        G.statusbar_set("win", "Opened ${P}", 0)
+        G.statusbar_set("win", "Opened ${P} (${DetectLabel(P)})", 0)
     CATCH Err
         G.alert("Could not open\n" + P + "\n\n" + Err, "Open failed", "error")
     END TRY
@@ -583,6 +675,21 @@ SUB OnTabChanged(E)
 END SUB
 
 # ----------------------------------------------------------------------------
+# Register language plugins (highlighting via the yabgui editor)
+# ----------------------------------------------------------------------------
+RegisterPlugin("PyLua BASIC", [".bas", ".pylua", ".basic", ".yab"], "pylua")
+RegisterPlugin("Python", [".py", ".pyw"], "python")
+RegisterPlugin("C/C++", [".c", ".cpp", ".h", ".hpp"], "cpp")
+RegisterPlugin("JavaScript", [".js", ".mjs"], "javascript")
+RegisterPlugin("HTML", [".html", ".htm"], "html")
+RegisterPlugin("XML", [".xml"], "xml")
+RegisterPlugin("CSS", [".css"], "css")
+RegisterPlugin("SQL", [".sql"], "sql")
+RegisterPlugin("JSON", [".json"], "json")
+RegisterPlugin("Markdown", [".md", ".markdown"], "text")
+RegisterPlugin("Plain Text", [".txt", ".log", ".ini", ".cfg"], "text")
+
+# ----------------------------------------------------------------------------
 # Build the UI
 # ----------------------------------------------------------------------------
 G.window_open(name="win", title="Notepad Pro", size=(1150, 720),
@@ -624,6 +731,15 @@ G.menu_item("miRescan", "mView", "&Rescan Functions\tF4", RescanNow)
 G.menu("mHelp", "win", "&Help")
 G.menu_item("miAbout", "mHelp", "&About", AboutApp)
 
+G.menu("mLang", "win", "&Language")
+G.menu_item("miLangAuto", "mLang", "&Auto-Detect by Extension", LangAuto,
+            kind="radio", checked=true)
+G.menu_item("miLangSep", "mLang", "-", NULL, kind="separator")
+LangLabels = list(State["plugins"].keys())
+FOR L IN LangLabels DO
+    G.menu_item("miLang_" + L, "mLang", L, PickLang, kind="radio")
+END FOR
+
 G.toolbar("tb", "win", style="flat")
 G.toolbar_button("tb_new", "tb", "New", NULL, NewTab, "New tab (Ctrl+T)", "button", "new")
 G.toolbar_button("tb_open", "tb", "Open", NULL, OpenTab, "Open in new tab (Ctrl+O)", "button", "open")
@@ -641,9 +757,9 @@ G.toolbar_button("tb_find", "tb", "Find", NULL, FocusSearch, "Focus search bar (
 G.statusbar("win", 3, [-1, 150, 240], "Ready")
 
 G.splitter("main", "win", orientation="horizontal", proportion=1, expand=true)
-G.splitter_add("navpane", "main", orientation="vertical")
 G.splitter_add("editpane", "main", orientation="vertical")
-G.splitter_split("main", 230, mode="vertical")
+G.splitter_add("navpane", "main", orientation="vertical")
+G.splitter_split("main", -240, mode="vertical")
 
 G.heading("nav_title", owner="navpane", text="Function Navigator", level=3, border=8)
 G.listbox("funclist", owner="navpane", items=[], on_select=JumpToFunction)

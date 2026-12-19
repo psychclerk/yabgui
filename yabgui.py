@@ -4963,7 +4963,7 @@ def editor(name: str, owner: str = "", value: str = "",
 
     Efficient syntax highlighting: a lexer + per-style colour palette tuned
     per ``language`` (python, basic, c/cpp, javascript, html, xml, css, sql,
-    json), a fold margin, current-line highlight, bracket matching, line-number
+    json, pylua, text/plain for no highlighting), a fold margin, current-line highlight, bracket matching, line-number
     margin auto-sized to the document, and ``indent``-space tabbing.
     """
     parent = _engine.views.get(owner)
@@ -4980,6 +4980,9 @@ def editor(name: str, owner: str = "", value: str = "",
         lex_map = {
             "python": _stc.STC_LEX_PYTHON, "py": _stc.STC_LEX_PYTHON,
             "basic": _stc.STC_LEX_PYTHON,  # no BASIC lexer in stc; use python-ish
+            "pylua": _stc.STC_LEX_PYTHON,
+            "text": _stc.STC_LEX_NULL, "plain": _stc.STC_LEX_NULL,
+            "none": _stc.STC_LEX_NULL,
             "bas": _stc.STC_LEX_PYTHON,
             "c": _stc.STC_LEX_CPP, "cpp": _stc.STC_LEX_CPP, "h": _stc.STC_LEX_CPP,
             "javascript": _stc.STC_LEX_CPP, "js": _stc.STC_LEX_CPP,
@@ -5019,7 +5022,13 @@ def editor(name: str, owner: str = "", value: str = "",
                           "typeof var void while with yield true false null undefined",
         }
         try:
-            w.SetKeyWords(0, kw.get(lang, kw["python"]))
+            if lang == "pylua":
+                w.SetKeyWords(0, kw.get("basic", "") + " TRUE FALSE NULL "
+                              + _pylua_api_words())
+            elif lang in ("text", "plain", "none"):
+                w.SetKeyWords(0, "")
+            else:
+                w.SetKeyWords(0, kw.get(lang, kw["python"]))
         except Exception:
             pass
         # -- font for the default style (others inherit it via StyleClearAll) -
@@ -5059,7 +5068,7 @@ def editor(name: str, owner: str = "", value: str = "",
                 w.StyleSetForeground(style_id, _wx_colour(pal[key]))
             except Exception:
                 pass
-        if lang in ("python", "py", "basic", "bas"):
+        if lang in ("python", "py", "basic", "bas", "pylua"):
             _col(getattr(_stc, "STC_P_WORD", 5), "keyword")
             _col(getattr(_stc, "STC_P_COMMENTLINE", 1), "comment")
             _col(getattr(_stc, "STC_P_COMMENTBLOCK", 2), "comment")
@@ -5704,7 +5713,19 @@ _EDITOR_LEX = {
     "javascript": "STC_LEX_CPP", "js": "STC_LEX_CPP",
     "html": "STC_LEX_HTML", "htm": "STC_LEX_HTML", "xml": "STC_LEX_XML",
     "css": "STC_LEX_CSS", "sql": "STC_LEX_SQL", "json": "STC_LEX_JSON",
+    "pylua": "STC_LEX_PYTHON",
+    "text": "STC_LEX_NULL", "plain": "STC_LEX_NULL", "none": "STC_LEX_NULL",
 }
+
+
+def _pylua_api_words() -> str:
+    """Every public yabgui API name, used as keywords for the 'pylua'
+    language so calls like window_open / editor / tabview_add highlight."""
+    try:
+        return " ".join(sorted(n for n, v in globals().items()
+                               if callable(v) and not n.startswith("_")))
+    except Exception:
+        return ""
 _EDITOR_KW = {
     "python": "and as assert async await break class continue def del elif else "
               "except finally for from global if import in is lambda None nonlocal "
@@ -5751,7 +5772,13 @@ def _editor_style_lex(w, lang: str) -> None:
     except Exception:
         pass
     try:
-        w.SetKeyWords(0, _EDITOR_KW.get(lang, _EDITOR_KW["python"]))
+        if lang == "pylua":
+            w.SetKeyWords(0, _EDITOR_KW.get("basic", "") + " TRUE FALSE NULL "
+                          + _pylua_api_words())
+        elif lang in ("text", "plain", "none"):
+            w.SetKeyWords(0, "")
+        else:
+            w.SetKeyWords(0, _EDITOR_KW.get(lang, _EDITOR_KW["python"]))
     except Exception:
         pass
 
@@ -5762,7 +5789,7 @@ def _editor_style_lex(w, lang: str) -> None:
             pass
     # pick the palette stored on the widget (set by editor() or editor_set_theme)
     pal = getattr(w, "_yabgui_pal", _EDITOR_PAL["dark"])
-    if lang in ("python", "py", "basic", "bas"):
+    if lang in ("python", "py", "basic", "bas", "pylua"):
         for sid, key in (("STC_P_WORD", "keyword"), ("STC_P_COMMENTLINE", "comment"),
                          ("STC_P_COMMENTBLOCK", "comment"), ("STC_P_STRING", "string"),
                          ("STC_P_CHARACTER", "string"), ("STC_P_TRIPLE", "string"),
@@ -5810,6 +5837,7 @@ def editor_set_language(name: str, language: str) -> bool:
         return False
     try:
         _editor_style_lex(w, language)
+        w._yabgui_lang = (language or "").lower()
         w.Colourise(0, -1)
         return True
     except Exception:

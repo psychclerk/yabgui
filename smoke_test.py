@@ -442,6 +442,20 @@ def tabview_set_text_check():
     g.window_close("TvWin")
 check("tabview_set_text rename + guards", tabview_set_text_check)
 
+def editor_language_check():
+    g.window_open(name="LangWin", title="Lang")
+    ed = g.editor(name="lang_ed", owner="LangWin", value="FUNCTION F()\n",
+                  language="text")
+    assert ed is not None
+    assert g.editor_get_language("lang_ed") == "text"
+    assert g.editor_set_language("lang_ed", "pylua") is True
+    assert g.editor_get_language("lang_ed") == "pylua"
+    assert g.editor_set_language("lang_ed", "json") is True
+    assert g.editor_get_language("lang_ed") == "json"
+    assert g.editor_set_language("lang_ed", "klingon") is False
+    g.window_close("LangWin")
+check("editor_set_language pylua/text + tracking", editor_language_check)
+
 
 
 fails = [r for r in results if r[1] == "FAIL"]
