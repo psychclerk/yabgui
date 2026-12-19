@@ -612,6 +612,19 @@ SUB AboutApp(E)
     G.alert("Notepad Pro\n\nA multi-tab text editor written in the pylua\nBASIC dialect, built entirely with the yabgui API.\n\nTabs, toolbar, function navigator, search bar,\nstatus bar - no wx code anywhere.", "About Notepad Pro")
 END SUB
 
+FUNCTION PyluaExe()
+    # Path of the pylua launcher for the Run buttons
+    IF ARGV.count() > 0 AND ARGV[0].endswith("pylua.py") THEN
+        RETURN ARGV[0]
+    END IF
+    HERE = OS.path.dirname(SYS.argv[0])
+    CAND = OS.path.join(HERE, "pylua.py")
+    IF OS.path.exists(CAND) THEN
+        RETURN CAND
+    END IF
+    RETURN SYS.argv[0]
+END FUNCTION
+
 SUB RunFile(E)
     IF TabCount() == 0 THEN
         RETURN
@@ -625,7 +638,7 @@ SUB RunFile(E)
     Cmd = "Run: python pylua.py " + State["tabs"][N]["path"]
     PRINT(Cmd)
     G.statusbar_set("win", Cmd, 0)
-    SP.Popen([SYS.executable, SYS.argv[0], State["tabs"][N]["path"]])
+    SP.Popen([SYS.executable, PyluaExe(), State["tabs"][N]["path"]])
 END SUB
 
 SUB RunJitFile(E)
@@ -638,28 +651,8 @@ SUB RunJitFile(E)
         RETURN
     END IF
     SaveTab(N)
-    SP.Popen([SYS.executable, SYS.argv[0], "--jit", State["tabs"][N]["path"]])
+    SP.Popen([SYS.executable, PyluaExe(), "--jit", State["tabs"][N]["path"]])
     G.statusbar_set("win", "Running ${BaseTitle(N)} (jit)...", 0)
-END SUB
-
-SUB RunSilentFile(E)
-    IF TabCount() == 0 THEN
-        RETURN
-    END IF
-    N = ActiveName()
-    IF State["tabs"][N]["path"] == "" THEN
-        G.statusbar_set("win", "Save the file first (Ctrl+S) to run it", 0)
-        RETURN
-    END IF
-    SaveTab(N)
-    IF OS.name == "nt" THEN
-        SP.Popen([SYS.executable, State["tabs"][N]["path"]],
-                 creationflags=134217728)
-    ELSE
-        SP.Popen([SYS.executable, State["tabs"][N]["path"]],
-                 stdout=SP.DEVNULL, stderr=SP.DEVNULL)
-    END IF
-    G.statusbar_set("win", "Running ${BaseTitle(N)} (no output window)...", 0)
 END SUB
 
 SUB ToggleLinenums(E)
@@ -773,7 +766,6 @@ G.toolbar_button("tb_paste", "tb", "Paste", NULL, DoPaste, "Paste (Ctrl+V)", "bu
 G.toolbar_button("tb_sep3", "tb", "", NULL, NULL, "", "separator")
 G.toolbar_button("tb_run", "tb", "Run", NULL, RunFile, "Run this file (F5)", "button", "execute")
 G.toolbar_button("tb_jit", "tb", "Run JIT", NULL, RunJitFile, "Run transpiled (jit)", "button", "run")
-G.toolbar_button("tb_silent", "tb", "Silent", NULL, RunSilentFile, "Run without console output", "button", "stop")
 G.toolbar_button("tb_sep4", "tb", "", NULL, NULL, "", "separator")
 G.toolbar_button("tb_find", "tb", "Find", NULL, ShowFind, "Find / Replace (Ctrl+F)", "button", "find")
 
