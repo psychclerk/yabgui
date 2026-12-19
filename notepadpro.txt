@@ -213,7 +213,34 @@ FUNCTION ExtOf(Path)
     RETURN P[Dot:].lower()
 END FUNCTION
 
+FUNCTION SniffLabel(Text)
+    IF Text == NULL THEN
+        RETURN ""
+    END IF
+    Lines = Text.split("\n")
+    N = len(Lines)
+    IF N > 80 THEN
+        N = 80
+    END IF
+    I = 0
+    WHILE I < N DO
+        L = Lines[I].strip()
+        IF L.startswith("FUNCTION ") OR L.startswith("SUB ") OR L.startswith("END FUNCTION") OR L.startswith("END SUB") THEN
+            RETURN "PyLua BASIC"
+        END IF
+        IF L.startswith("def ") OR L.startswith("class ") OR L.startswith("import ") THEN
+            RETURN "Python"
+        END IF
+        I = I + 1
+    END WHILE
+    RETURN ""
+END FUNCTION
+
 FUNCTION DetectLabel(Path, Text)
+    Sniff = SniffLabel(Text)
+    IF Sniff != "" THEN
+        RETURN Sniff
+    END IF
     Ext = ExtOf(Path)
     IF Ext != "" THEN
         Labels = list(State["plugins"].keys())
@@ -222,16 +249,6 @@ FUNCTION DetectLabel(Path, Text)
                 RETURN L
             END IF
         END FOR
-    END IF
-    # no usable extension: sniff the content
-    IF Text == NULL THEN
-        RETURN "Plain Text"
-    END IF
-    IF Text.startswith("FUNCTION ") OR Text.startswith("SUB ") THEN
-        RETURN "PyLua BASIC"
-    END IF
-    IF Text.startswith("#!") OR Text.startswith("import ") OR Text.startswith("def ") THEN
-        RETURN "Python"
     END IF
     RETURN "Plain Text"
 END FUNCTION
