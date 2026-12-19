@@ -1,0 +1,329 @@
+# ============================================================================
+# demo.txt - PyLua BASIC dialect demo apps for yabgui
+#
+# Run:   python pylua.py demo.txt
+# Needs: pylua.py + yabgui.py in the same folder (pip install wxpython).
+#
+# Dialect notes used throughout:
+#   - Uppercase statement keywords (SUB / IF / THEN / END / FOR / ...),
+#     uppercase builtin calls WITH parens (PRINT("..."), LEN(X), STRING(X))
+#   - Module names, method names and keyword arguments stay lowercase:
+#         import yabgui AS G      /  G.window_open(name="...", title="...")
+#   - "${expr}" interpolates into strings; "#" and REM are comments
+#   - FOR I = 1, 10, 2 DO ... END   (numeric)  |  FOR X IN Seq DO ... END
+#   - Single '=' assigns; '==' compares
+# ============================================================================
+
+import yabgui AS G
+
+# ----------------------------------------------------------------------------
+# APP 1: Hello World - windows, labels, buttons, alerts, status bar
+# ----------------------------------------------------------------------------
+SUB DemoHello()
+    G.window_open(name="hello_win", title="Demo 1: Hello World", size=(420, 200))
+    G.statusbar(owner="hello_win", fields=1, text="Demo 1 ready")
+    G.heading(name="hello_h", owner="hello_win", text="Hello from BASIC!", level=2, border=10)
+    G.text(name="hello_lbl", owner="hello_win",
+           text="This window was built by a SUB in demo.txt.", border=6)
+    G.box(name="hello_row", owner="hello_win", orientation="horizontal", expand=true, border=4)
+    G.button(name="hello_btn_hi", owner="hello_row", text="Say hi", border=6,
+             on_click=HelloSayHi)
+    G.button(name="hello_btn_close", owner="hello_row", text="Close demo", border=6,
+             on_click=HelloClose)
+END SUB
+
+SUB HelloSayHi(E)
+    G.alert("Hello from the PyLua BASIC dialect!")
+    G.statusbar_set("hello_win", "Said hi!", 0)
+END SUB
+
+SUB HelloClose(E)
+    G.window_close("hello_win")
+END SUB
+
+# ----------------------------------------------------------------------------
+# APP 2: Controls - inputs, validate, read/write form, data binding
+# ----------------------------------------------------------------------------
+SUB DemoControls()
+    G.window_open(name="ctl_win", title="Demo 2: Controls", size=(460, 420))
+    G.statusbar(owner="ctl_win", fields=2, widths=[-2, 140])
+    G.box(name="ctl_name_row", owner="ctl_win", orientation="horizontal", expand=true, border=4)
+    G.text(name="ctl_name_lbl", owner="ctl_name_row", text="Name", bold=true, border=4)
+    G.textedit(name="ctl_name", owner="ctl_name_row", placeholder="Your name",
+               proportion=1, expand=true)
+    G.box(name="ctl_age_row", owner="ctl_win", orientation="horizontal", expand=true, border=4)
+    G.text(name="ctl_age_lbl", owner="ctl_age_row", text="Age", bold=true, border=4)
+    G.spin(name="ctl_age", owner="ctl_age_row", min_val=1, max_val=120, value=30, border=4)
+    G.checkbox(name="ctl_news", owner="ctl_win", text="Subscribe to newsletter",
+               value=true, border=4)
+    G.radio_group("ctl_size", "ctl_win", ["Small", "Medium", "Large"],
+                  1, "horizontal", border=4)
+    G.choice(name="ctl_color", owner="ctl_win",
+             choices=["Red", "Green", "Blue"], border=4,
+             on_select=CtlColorPicked)
+    G.slider(name="ctl_slider", owner="ctl_win", min_val=0, max_val=100, value=40,
+             expand=true, border=4, on_change=CtlSlid)
+    G.gauge(name="ctl_gauge", owner="ctl_win", max_val=100, value=40, expand=true, border=4)
+    G.box(name="ctl_btn_row", owner="ctl_win", orientation="horizontal", expand=true, border=4)
+    G.button(name="ctl_btn_read", owner="ctl_btn_row", text="Read form", border=6,
+             on_click=CtlRead)
+    G.button(name="ctl_btn_ok", owner="ctl_btn_row", text="Validate + submit", border=6,
+             on_click=CtlSubmit)
+    G.button(name="ctl_btn_close", owner="ctl_btn_row", text="Close", border=6,
+             on_click=CtlClose)
+END SUB
+
+SUB CtlColorPicked(E)
+    G.statusbar_set("ctl_win", "Color: " + STRING(G.get_prop("ctl_color", "value")), 0)
+END SUB
+
+SUB CtlSlid(E)
+    G.progress_update("ctl_gauge", G.get_prop("ctl_slider", "value"))
+    G.statusbar_set("ctl_win", "Slider: " + STRING(G.get_prop("ctl_slider", "value")), 1)
+END SUB
+
+SUB CtlRead(E)
+    Form = G.read_form("ctl_name", "ctl_age", "ctl_news", "ctl_color")
+    G.alert("Form values:\n" +
+            "  name = " + STRING(Form["ctl_name"]) + "\n" +
+            "  age  = " + STRING(Form["ctl_age"]) + "\n" +
+            "  news = " + STRING(Form["ctl_news"]) + "\n" +
+            "  color= " + STRING(Form["ctl_color"]))
+END SUB
+
+SUB CtlSubmit(E)
+    Result = G.validate(("ctl_name", CtlNameOk, "Name must not be empty"),
+                        ("ctl_age", CtlAgeOk, "Age must be 1..120"))
+    IF Result[0] THEN
+        G.alert("Submitted, " + STRING(G.get_prop("ctl_name", "value")) + "!")
+    ELSE
+        G.alert("Please fix:\n- " + STRING(Result[1][0]))
+    END IF
+END SUB
+
+FUNCTION CtlNameOk(V)
+    RETURN LEN(STRING(V)) > 0
+END FUNCTION
+
+FUNCTION CtlAgeOk(V)
+    RETURN INT(V) >= 1 AND INT(V) <= 120
+END FUNCTION
+
+SUB CtlClose(E)
+    G.window_close("ctl_win")
+END SUB
+
+# ----------------------------------------------------------------------------
+# APP 3: Data - data table, editable grid, spreadsheet with formulas
+# ----------------------------------------------------------------------------
+SUB DemoData()
+    G.window_open(name="data_win", title="Demo 3: Data", size=(640, 480))
+    G.statusbar(owner="data_win", fields=2, widths=[-2, 180])
+
+    G.data_table(name="dt", owner="data_win",
+                 columns=["Item", "Qty", "Price"],
+                 rows=[["Hammer", "12", "9.99"], ["Nails", "500", "1.50"],
+                       ["Saw", "3", "14.75"], ["Drill", "5", "59.00"]],
+                 on_select=DataPicked, proportion=1, expand=true, border=4)
+
+    G.heading(name="data_sh", owner="data_win", text="Spreadsheet (formulas)", level=3, border=4)
+    G.spreadsheet(name="sh", owner="data_win", rows=6, cols=4,
+                  proportion=1, expand=true, border=4)
+    FOR I = 1, 5 DO
+        G.sheet_set("sh", "A" + STRING(I), STRING(I * 10))
+    END FOR
+    G.sheet_set("sh", "B1", "=SUM(A1:A5)")
+    G.sheet_set("sh", "B2", "=AVG(A1:A5)")
+    G.sheet_set("sh", "B3", "=MAX(A1:A5) - MIN(A1:A5)")
+
+    G.box(name="data_btn_row", owner="data_win", orientation="horizontal", expand=true, border=4)
+    G.button(name="data_btn_add", owner="data_btn_row", text="Add grid row", border=6,
+             on_click=DataAddRow)
+    G.button(name="data_btn_total", owner="data_btn_row", text="Add totals row", border=6,
+             on_click=DataTotals)
+    G.button(name="data_btn_close", owner="data_btn_row", text="Close", border=6,
+             on_click=DataClose)
+END SUB
+
+SUB DataPicked(E)
+    Idx = G.listctrl_selected("dt")
+    IF Idx >= 0 THEN
+        G.statusbar_set("data_win", "Row: " + STRING(G.listctrl_row("dt", Idx)), 0)
+    END IF
+END SUB
+
+SUB DataAddRow(E)
+    N = G.grid_ctrl_count("sh")[0] + 1
+    G.grid_ctrl_append_rows("sh", 1)
+    G.sheet_set("sh", "A" + STRING(N), STRING(N * 5))
+END SUB
+
+SUB DataTotals(E)
+    Rows = G.grid_ctrl_count("sh")[0]
+    G.sheet_set("sh", "C1", "=SUM(A1:A" + STRING(Rows) + ")")
+    G.statusbar_set("data_win", "Total in C1 = " + STRING(G.sheet_get("sh", "C1")), 1)
+END SUB
+
+SUB DataClose(E)
+    G.window_close("data_win")
+END SUB
+
+# ----------------------------------------------------------------------------
+# APP 4: Paint & indicators - canvas drawing, toggles, lights, spinners
+# ----------------------------------------------------------------------------
+SUB DemoPaint()
+    G.window_open(name="paint_win", title="Demo 4: Paint & Indicators", size=(560, 440))
+    G.statusbar(owner="paint_win", fields=1, text="Click the canvas")
+
+    G.canvas(name="cv", owner="paint_win", width=520, height=220, bg="#0f172a",
+             expand=true, border=6)
+    G.canvas_clear("cv", "#0f172a")
+    G.canvas_circle("cv", 80, 70, 40, color="#38bdf8", fill=true)
+    G.canvas_rect("cv", 160, 30, 120, 80, color="#22c55e", fill=true)
+    G.canvas_line("cv", 10, 10, 500, 200, color="#f59e0b", width=3)
+    G.canvas_text("cv", 20, 190, "canvas from BASIC", color="#ffffff")
+    G.canvas_on_click("cv", PaintClicked)
+
+    G.box(name="paint_row", owner="paint_win", orientation="horizontal", expand=true, border=4)
+    G.toggle_switch(name="paint_sw", owner="paint_row", value=true, border=6,
+                    on_change=PaintToggled)
+    G.status_light(name="paint_led", owner="paint_row", on=true, label="online", border=6)
+    G.button(name="paint_led_btn", owner="paint_row", text="Flip light", border=6,
+             on_click=PaintFlipLight)
+    G.stepper(name="paint_steps", owner="paint_win", steps=["Build", "Test", "Ship"],
+              current=1, expand=true, border=6)
+    G.box(name="paint_row2", owner="paint_win", orientation="horizontal", expand=true, border=4)
+    G.activity_spinner(name="paint_spin", owner="paint_row2", border=6)
+    G.activity_start("paint_spin")
+    G.button(name="paint_spin_btn", owner="paint_row2", text="Stop spinner", border=6,
+             on_click=PaintSpinToggle)
+    G.button(name="paint_close", owner="paint_win", text="Close", border=6,
+             on_click=PaintClose)
+END SUB
+
+SUB PaintClicked(Cv, X, Y)
+    G.canvas_circle("cv", X, Y, 8, color="#ef4444", fill=true)
+    G.statusbar_set("paint_win", "Dot at " + STRING(X) + "," + STRING(Y), 0)
+END SUB
+
+SUB PaintToggled(E)
+    On = G.get_prop("paint_sw", "checked")
+    PaintLight["on"] = On
+    G.status_light_set("paint_led", On)
+    G.statusbar_set("paint_win", "Switch: " + STRING(On), 0)
+END SUB
+
+PaintLight = {"on": true}
+
+SUB PaintFlipLight(E)
+    PaintLight["on"] = NOT PaintLight["on"]
+    G.status_light_set("paint_led", PaintLight["on"])
+    G.statusbar_set("paint_win", "Light: " + STRING(PaintLight["on"]), 0)
+END SUB
+
+PaintSpin = {"running": true}
+
+SUB PaintSpinToggle(E)
+    IF PaintSpin["running"] THEN
+        G.activity_stop("paint_spin")
+        G.set_prop("paint_spin_btn", "text", "Start spinner")
+        PaintSpin["running"] = false
+    ELSE
+        G.activity_start("paint_spin")
+        G.set_prop("paint_spin_btn", "text", "Stop spinner")
+        PaintSpin["running"] = true
+    END IF
+END SUB
+
+SUB PaintClose(E)
+    G.window_close("paint_win")
+END SUB
+
+# ----------------------------------------------------------------------------
+# APP 5: Timers & events - every/after, event dispatch, busy work
+# ----------------------------------------------------------------------------
+Timers = {"n": 0, "timer": NULL}
+
+SUB DemoTimers()
+    G.window_open(name="tim_win", title="Demo 5: Timers & Events", size=(420, 240))
+    G.statusbar(owner="tim_win", fields=1, text="Timers ticking")
+    G.heading(name="tim_h", owner="tim_win", text="Tick counter", level=3, border=8)
+    G.text(name="tim_lbl", owner="tim_win", text="0", font_size=28, bold=true, border=6)
+    G.box(name="tim_row", owner="tim_win", orientation="horizontal", expand=true, border=4)
+    G.button(name="tim_stop", owner="tim_row", text="Stop ticking", border=6,
+             on_click=TimStop)
+    G.button(name="tim_once", owner="tim_row", text="Ping in 1s", border=6,
+             on_click=TimPing)
+    G.button(name="tim_close", owner="tim_row", text="Close", border=6,
+             on_click=TimClose)
+    Timers["timer"] = G.every(500, TimTick)
+END SUB
+
+SUB TimTick(E)
+    Timers["n"] += 1
+    G.set_prop("tim_lbl", "text", STRING(Timers["n"]))
+END SUB
+
+SUB TimStop(E)
+    G.stop_timer(Timers["timer"])
+    G.statusbar_set("tim_win", "Stopped after " + STRING(Timers["n"]) + " ticks", 0)
+END SUB
+
+SUB TimPing(E)
+    G.after(1000, TimPinged)
+    G.statusbar_set("tim_win", "Ping scheduled...", 0)
+END SUB
+
+SUB TimPinged()
+    G.toast("demo.txt", "One-shot timer fired!")
+END SUB
+
+SUB TimClose(E)
+    G.stop_timer(Timers["timer"])
+    G.window_close("tim_win")
+END SUB
+
+# ----------------------------------------------------------------------------
+# Launcher hub - one window, one button per demo app
+# ----------------------------------------------------------------------------
+SUB LaunchHello(E)
+    DemoHello()
+END SUB
+
+SUB LaunchControls(E)
+    DemoControls()
+END SUB
+
+SUB LaunchData(E)
+    DemoData()
+END SUB
+
+SUB LaunchPaint(E)
+    DemoPaint()
+END SUB
+
+SUB LaunchTimers(E)
+    DemoTimers()
+END SUB
+
+SUB QuitAll(E)
+    G.quit_app()
+END SUB
+
+G.window_open(name="hub", title="yabgui BASIC demos", size=(380, 280))
+G.heading(name="hub_h", owner="hub", text="PyLua BASIC demo apps", level=2, border=8)
+G.text(name="hub_sub", owner="hub", text="Pick an app - each opens its own window.", border=4)
+G.button(name="hub_b1", owner="hub", text="1. Hello World", expand=true, border=4,
+         on_click=LaunchHello)
+G.button(name="hub_b2", owner="hub", text="2. Controls & forms", expand=true, border=4,
+         on_click=LaunchControls)
+G.button(name="hub_b3", owner="hub", text="3. Data & spreadsheet", expand=true, border=4,
+         on_click=LaunchData)
+G.button(name="hub_b4", owner="hub", text="4. Paint & indicators", expand=true, border=4,
+         on_click=LaunchPaint)
+G.button(name="hub_b5", owner="hub", text="5. Timers & events", expand=true, border=4,
+         on_click=LaunchTimers)
+G.button(name="hub_quit", owner="hub", text="Quit", expand=true, border=10,
+         on_click=QuitAll)
+G.statusbar(owner="hub", fields=1, text="demo.txt - PyLua BASIC dialect")
+G.run()
