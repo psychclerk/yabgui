@@ -209,19 +209,29 @@ FUNCTION RegisterPlugin(Label, Exts, Lang)
     RETURN true
 END FUNCTION
 
-# highlight schemes: editor colour themes applied via the Language menu
-Schemes = {"pylua-dark": {"keyword": "#569cd6", "comment": "#6a9955",
-                          "string": "#ce9178", "number": "#b5cea8",
-                          "operator": "#d4d4d4", "background": "#1e1e1e",
-                          "foreground": "#d4d4d4"},
-           "pylua-light": {"keyword": "#0000ff", "comment": "#008000",
-                           "string": "#a31515", "number": "#098658",
-                           "operator": "#000000", "background": "#ffffff",
-                           "foreground": "#000000"}}
-SchemeColors = Schemes["pylua-dark"]
+# highlight schemes: editor colour themes applied via the Theme menu
+ThemeKeys = {"Light": "light", "Monokai": "monokai", "QBasic": "qbasic",
+             "Dark": "dark"}
+Schemes = {"light": {"keyword": "#0000ff", "comment": "#008000",
+                     "string": "#a31515", "number": "#098658",
+                     "operator": "#000000", "background": "#ffffff",
+                     "foreground": "#000000"},
+           "monokai": {"keyword": "#66d9ef", "comment": "#75715e",
+                       "string": "#e6db74", "number": "#ae81ff",
+                       "operator": "#f92672", "background": "#272822",
+                       "foreground": "#f8f8f2"},
+           "qbasic": {"keyword": "#55ffff", "comment": "#55ff55",
+                      "string": "#ffff55", "number": "#ff55ff",
+                      "operator": "#ffffff", "background": "#0000aa",
+                      "foreground": "#ffffff"},
+           "dark": {"keyword": "#569cd6", "comment": "#6a9955",
+                    "string": "#ce9178", "number": "#b5cea8",
+                    "operator": "#d4d4d4", "background": "#1e1e1e",
+                    "foreground": "#d4d4d4"}}
+State["scheme"] = "light"
 
 SUB ApplyScheme(Ed)
-    G.editor_set_scheme(Ed, SchemeColors)
+    G.editor_set_scheme(Ed, Schemes[State["scheme"]])
 END SUB
 
 # apply the pylua scheme to every tab that already exists
@@ -240,10 +250,10 @@ SUB PickScheme(E)
     IF L == NULL OR L == "" THEN
         RETURN
     END IF
-    IF State["schemes"].get(L) == NULL THEN
+    IF ThemeKeys.get(L) == NULL THEN
         RETURN
     END IF
-    State["scheme"] = L
+    State["scheme"] = ThemeKeys[L]
     ApplySchemeAll()
 END SUB
 
@@ -742,6 +752,16 @@ G.menu_item("miFold", "mView", "Code &Folding", ToggleFold,
 G.menu_item("miBps", "mView", "&Breakpoints", ToggleBps,
             kind="check", checked=false)
 G.menu_item("miRescan", "mView", "Rescan &Functions\tF4", RescanNow)
+
+G.menu("mTheme", "win", "&Theme")
+G.menu_item("miThLight", "mTheme", "&Light", PickScheme,
+            kind="radio", checked=true)
+G.menu_item("miThMonokai", "mTheme", "&Monokai", PickScheme,
+            kind="radio", checked=false)
+G.menu_item("miThQbasic", "mTheme", "&QBasic", PickScheme,
+            kind="radio", checked=false)
+G.menu_item("miThDark", "mTheme", "&Dark", PickScheme,
+            kind="radio", checked=false)
 
 G.menu("mHelp", "win", "&Help")
 G.menu_item("miAbout", "mHelp", "&About", AboutApp)
