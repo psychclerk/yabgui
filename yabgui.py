@@ -8072,6 +8072,23 @@ def _find_flags_to_kwargs(flags: int) -> Dict[str, bool]:
     }
 
 
+def _highlight_match(w, start, length) -> None:
+    """Show a find match with a visible indicator highlight (drawn even when
+    the editor does not have keyboard focus)."""
+    if w is None or length is None or length <= 0:
+        return
+    try:
+        if not hasattr(w, "IndicatorSetStyle"):
+            return
+        w.IndicatorSetStyle(1, _stc.STC_INDIC_ROUNDBOX)
+        w.IndicatorSetForeground(1, wx.Colour(255, 170, 0, 190))
+        w.SetIndicatorCurrent(1)
+        w.IndicatorClearRange(0, w.GetTextLength())
+        w.IndicatorFillRange(start, length)
+    except Exception:
+        pass
+
+
 def _do_find(target_name: str, query: str, flags: int,
              replace_str: Optional[str] = None, replace_all: bool = False
              ) -> int:
@@ -8123,7 +8140,8 @@ def _do_find(target_name: str, query: str, flags: int,
     if idx >= 0:
         if hasattr(w, "SetSelection"):
             w.SetSelection(idx, idx + len(needle))
-        if hasattr(w, "ShowPosition"):
+        _highlight_match(w, idx, len(needle))
+        if hasattr(w, "ShowPosition") and not _is_stc(w):
             w.ShowPosition(idx)
         matches = 1
     return matches
@@ -8150,6 +8168,7 @@ def _do_replace(target_name: str, query: str, flags: int,
     else:
         w.SetValue(w.GetValue()[:frm] + replace_str + w.GetValue()[to:])
     w.SetSelection(frm, frm + len(replace_str))
+    _highlight_match(w, frm, len(replace_str))
     return 1
 
 
