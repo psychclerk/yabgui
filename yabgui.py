@@ -1600,6 +1600,9 @@ def splitter_split(name: str, sash_position: int = 200,
         if not sp.IsSplit():
             w1 = sp.GetWindow1()
             w2 = sp.GetWindow2()
+            if w2 is None:
+                # pane was hidden via splitter_unsplit(): restore it
+                w2 = getattr(sp, "_yabgui_last_pane2", None)
             if w1 and w2:
                 if mode == "vertical":
                     sp.SplitVertically(w1, w2, sash_position)
@@ -1618,6 +1621,10 @@ def splitter_sash(name: str, position: int) -> None:
 def splitter_unsplit(name: str) -> None:
     sp = _engine.widgets.get(name)
     if isinstance(sp, wx.SplitterWindow) and sp.IsSplit():
+        try:
+            sp._yabgui_last_pane2 = sp.GetWindow2()
+        except Exception:
+            pass
         sp.Unsplit()
 
 
@@ -5329,7 +5336,9 @@ def _editor_resize_ln_margin(w) -> None:
         digits = len(str(nlines))
         # STC_STYLE_LINENUMBER is the font used to draw the gutter, so measure
         # a run of '9's at that style for a width that fits any line number.
-        sample = "9" * max(2, digits)
+        # Always reserve room for at least 5 digits so the gutter width is
+        # stable while typing.
+        sample = "9" * max(5, digits)
         width = w.TextWidth(_stc.STC_STYLE_LINENUMBER, sample)
         # pad a little for the right gap; never shrink below the initial pad
         w.SetMarginWidth(0, max(_scale(28), int(width) + _scale(8)))
@@ -5691,6 +5700,106 @@ def editor_set_wrap(name: str, mode: str = "word") -> bool:
         except Exception:
             return False
     return False
+
+
+def editor_set_linenums(name: str, shown: bool = True) -> bool:
+    """Show or hide the line-number gutter (margin 0) of an editor."""
+    w = _engine.widgets.get(name)
+    if w is None or not _is_stc(w):
+        return False
+    try:
+        if shown:
+            _editor_resize_ln_margin(w)
+        else:
+            w.SetMarginWidth(0, 0)
+        return True
+    except Exception:
+        return False
+
+
+def editor_set_fold(name: str, shown: bool = True) -> bool:
+    """Show or hide the code-folding margin (with its +/- block markers)."""
+    w = _engine.widgets.get(name)
+    if w is None or not _is_stc(w):
+        return False
+    try:
+        if not shown:
+            w.SetMarginWidth(1, 0)
+            return True
+        w.SetMarginType(1, _stc.STC_MARGIN_SYMBOL)
+        w.SetMarginMask(1, _stc.STC_MASK_FOLDERS)
+        w.SetMarginSensitive(1, True)
+        w.SetMarginWidth(1, _scale(16))
+        w.SetProperty("fold", "1")
+        w.SetProperty("fold.comment", "1")
+        w.SetProperty("fold.compact", "1")
+        w.MarkerDefine(_stc.STC_MARKNUM_FOLDER, _stc.STC_MARK_BOXPLUS, "white", "black")
+        w.MarkerDefine(_stc.STC_MARKNUM_FOLDEROPEN, _stc.STC_MARK_BOXMINUS, "white", "black")
+        w.MarkerDefine(_stc.STC_MARKNUM_FOLDERSUB, _stc.STC_MARK_VLINE, "white", "black")
+        w.MarkerDefine(_stc.STC_MARKNUM_FOLDERMIDTAIL, _stc.STC_MARK_TCORNER, "white", "black")
+        w.MarkerDefine(_stc.STC_MARKNUM_FOLDERTAIL, _stc.STC_MARK_TCORNER, "white", "black")
+        w.MarkerDefine(_stc.STC_MARKNUM_FOLDEROPENMID, _stc.STC_MARK_BOXMINUS, "white", "black")
+        w.MarkerDefine(_stc.STC_MARKNUM_FOLDEREND, _stc.STC_MARK_BOXPLUS, "white", "black")
+        w.Colourise(0, -1)
+        return True
+    except Exception:
+        return False
+
+
+def _on_margin_click(evt) -> None:
+    """Margin click: toggle a breakpoint marker on the clicked line."""
+    try:
+        w = evt.GetEventObject()
+        line = evt.GetLine()
+        if w.MarkerGet(line) & 1:
+            w.MarkerDelete(line, 1)
+        else:
+            w.MarkerAdd(line, 1)
+    except Exception:
+        pass
+
+
+def editor_set_breakpoints(name: str, enabled: bool = True) -> bool:
+    """Toggle breakpoint support for an editor: clicking the line-number
+    gutter toggles a red breakpoint marker on that line."""
+    w = _engine.widgets.get(name)
+    if w is None or not _is_stc(w):
+        return False
+    try:
+        if enabled:
+            w.SetMarginSensitivity(0, True)
+            w.Bind(_stc.EVT_STC_MARGINCLICK, _on_margin_click)
+            w.MarkerDefine(1, _stc.STC_MARK_CIRCLE, "#ffffff", "#c62828")
+        w._yabgui_breakpoints_enabled = bool(enabled)
+        return True
+    except Exception:
+        return False
+
+
+def editor_toggle_breakpoint(name: str, line: int) -> bool:
+    """Toggle a breakpoint marker on `line` (0-based). Returns the new state."""
+    w = _engine.widgets.get(name)
+    if w is None or not _is_stc(w):
+        return False
+    try:
+        if w.MarkerGet(int(line)) & 2:
+            w.MarkerDelete(int(line), 1)
+            return False
+        w.MarkerAdd(int(line), 1)
+        return True
+    except Exception:
+        return False
+
+
+def editor_breakpoints(name: str):
+    """Return the 0-based line numbers that currently carry a breakpoint."""
+    w = _engine.widgets.get(name)
+    if w is None or not _is_stc(w):
+        return []
+    try:
+        return [i for i in range(w.GetLineCount()) if w.MarkerGet(i) & 2]
+    except Exception:
+        return []
 
 
 def editor_focus(name: str) -> bool:
