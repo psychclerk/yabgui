@@ -468,7 +468,7 @@ def _layout_parent(sizer: wx.Sizer, widget: Any) -> None:
             if _parent is not None:
                 _top = _top_level_of(_parent)
         if _top is not None and getattr(_top, "_yab_autofit", False):
-            wx.CallAfter(_autofit_frame, _top, True)
+            wx.CallAfter(_autofit_tracked, _top)
     except Exception:
         pass
 
@@ -1034,7 +1034,7 @@ def run() -> None:
     app = _engine.ensure_app()
     for fr in list(_engine.frames.values()):
         if getattr(fr, "_yab_autofit", False):
-            _autofit_frame(fr, True)
+            _autofit_tracked(fr)
     refresh()
     for fn in list(_engine.on_start):
         try:
@@ -1100,7 +1100,8 @@ def _top_level_of(win):
 
 def _autofit_frame(fr, grow_only: bool = True) -> bool:
     """Size a frame so its content fits (grow-only by default: a window
-    already large enough is left alone)."""
+    already large enough is left alone; grow_only=False fits it exactly,
+    growing or shrinking)."""
     if fr is None:
         return False
     panel = None
@@ -1120,20 +1121,42 @@ def _autofit_frame(fr, grow_only: bool = True) -> bool:
     except Exception:
         return False
     cur = fr.GetSize()
-    if grow_only and cur.x >= needed.x and cur.y >= needed.y:
-        return False
     if needed.x <= 0 or needed.y <= 0:
         return False
+    if grow_only and cur.x >= needed.x and cur.y >= needed.y:
+        return False
     fr.SetSize(needed)
+    try:
+        fr._yab_autofit_size = (needed.x, needed.y)
+    except Exception:
+        pass
     return True
 
 
-def window_autofit(name: str, grow_only: bool = True) -> bool:
-    """Autofit a window to the size of its GUI elements. With grow_only
-    (default) the window is only enlarged when it is too small for its
-    content; pass grow_only=false to also shrink it. Frames created with
-    window_open(..., autofit=true) fit themselves automatically whenever a
-    widget is added to them."""
+def _autofit_tracked(fr) -> bool:
+    """Automatic refit for autofit=true frames: fit the window to its
+    content both ways (grow when too small, shrink when the content
+    shrinks), but respect a manual enlargement past the last autofit
+    size (grow-only in that case)."""
+    if fr is None:
+        return False
+    try:
+        last = getattr(fr, "_yab_autofit_size", None)
+        cur = fr.GetSize()
+        if last is not None and (cur.x > last[0] or cur.y > last[1]):
+            return _autofit_frame(fr, True)
+        return _autofit_frame(fr, False)
+    except Exception:
+        return _autofit_frame(fr, True)
+
+
+def window_autofit(name: str, grow_only: bool = False) -> bool:
+    """Autofit a window to the size of its GUI elements. By default the
+    window is resized to fit its content exactly (grown when too small and
+    shrunk when too large); pass grow_only=true to only enlarge it, never
+    shrink. Frames created with window_open(..., autofit=true) fit
+    themselves automatically whenever their content changes, and a manual
+    enlargement by the user is respected (only grown afterwards)."""
     fr = _engine.frames.get(name)
     if fr is None:
         return False
@@ -5623,6 +5646,31 @@ def editor_set_font(name: str, face: str = "", size: int = 0) -> bool:
     return False
 
 
+def editor_set_wrap(name: str, mode: str = "word") -> bool:
+    """Toggle word wrapping in an editor. mode: 'word' (default), 'char'
+    or 'none' (no wrapping). Returns True on success."""
+    w = _engine.widgets.get(name)
+    if w is None:
+        return False
+    m = (mode or "word").lower()
+    if _is_stc(w):
+        modes = {"word": _stc.STC_WRAP_WORD, "char": _stc.STC_WRAP_CHAR,
+                 "none": _stc.STC_WRAP_NONE}
+        try:
+            w.SetWrapMode(modes.get(m, _stc.STC_WRAP_WORD))
+            return True
+        except Exception:
+            return False
+    if isinstance(w, wx.TextCtrl):
+        try:
+            w.SetWindowStyle(wx.TE_MULTILINE | (wx.TE_WORDWRAP if m != "none"
+                                                else wx.TE_DONTWRAP))
+            return True
+        except Exception:
+            return False
+    return False
+
+
 def editor_focus(name: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -8503,7 +8551,7 @@ def refresh(name: Optional[str] = None) -> None:
         if fr:
             fr.Layout()
             if getattr(fr, "_yab_autofit", False):
-                _autofit_frame(fr, True)
+                _autofit_tracked(fr)
 
 
 def refresh_all() -> None:

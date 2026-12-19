@@ -1,0 +1,286 @@
+# ============================================================================
+# notepad.txt - a Notepad clone written in the pylua BASIC dialect.
+#
+# A complete text editor built ONLY on the yabgui API - no wx code anywhere.
+# Run with:  python pylua.py notepad.txt   (yabgui.py in the same folder)
+#
+# Features:
+#   - File: New / Open / Save / Save As / Exit (unsaved-change prompts)
+#   - Edit: Undo, Redo, Cut, Copy, Paste, Select All, Time/Date (F5)
+#   - Format: Word Wrap toggle, Font chooser
+#   - Help: About
+#   - Status bar with line/column caret position, title shows file + dirty
+#
+# Dialect notes (see top of demo.txt):
+#   - Builtins need parentheses; module names/attrs/kwargs lowercase
+#   - Booleans are true/false; handlers are named SUBs passed as values
+#   - State lives in dicts because SUB bodies cannot rebind module globals
+#   - SELECT's DEFAULT keyword is reserved: pass such kwargs positionally
+# ============================================================================
+
+import yabgui AS G
+import time AS TIME
+
+# ----------------------------------------------------------------------------
+# Application state
+# ----------------------------------------------------------------------------
+State = {"path": "", "dirty": false, "wrap": true}
+
+WILDCARD = "Text files (*.txt)|*.txt|All files (*.*)|*.*"
+
+# ----------------------------------------------------------------------------
+# Helpers
+# ----------------------------------------------------------------------------
+FUNCTION FileName()
+    IF State["path"] == "" THEN
+        RETURN "Untitled"
+    END IF
+    Parts = State["path"].replace("\\", "/").split("/")
+    RETURN Parts[len(Parts) - 1]
+END FUNCTION
+
+SUB UpdateTitle()
+    Mark = ""
+    IF State["dirty"] THEN
+        Mark = " *"
+    END IF
+    G.window_set("win", "title", FileName() + Mark + " - Notepad (pylua BASIC)")
+END SUB
+
+SUB UpdateStatus(E)
+    Pos = G.editor_get_pos("pad")
+    Line = G.editor_line_from_pos("pad", Pos)
+    Text = G.editor_get_text("pad")
+    LineStart = Text.rfind("\n", 0, Pos) + 1
+    Col = Pos - LineStart + 1
+    G.statusbar_set("win", "Ln ${Line}, Col ${Col}", 1)
+END SUB
+
+SUB MarkDirty(E)
+    State["dirty"] = true
+    UpdateTitle()
+    UpdateStatus(E)
+END SUB
+
+SUB LoadText(Text)
+    G.block_events("pad")
+    G.editor_set_text("pad", Text)
+    G.restore_events("pad")
+    State["dirty"] = false
+    UpdateTitle()
+    UpdateStatus(NULL)
+END SUB
+
+FUNCTION SaveTo()
+    IF State["path"] == "" THEN
+        RETURN SaveAs()
+    END IF
+    TRY
+        F = open(State["path"], "w", encoding="utf-8")
+        F.write(G.editor_get_text("pad"))
+        F.close()
+        State["dirty"] = false
+        UpdateTitle()
+        G.statusbar_set("win", "Saved " + TIME.strftime("%H:%M:%S"), 0)
+        RETURN true
+    CATCH Err
+        G.alert("Could not save\n" + State["path"] + "\n\n" + Err, "Save failed", "error")
+        RETURN false
+    END TRY
+END FUNCTION
+
+FUNCTION SaveAs()
+    P = G.file_save_dialog("Save text file", WILDCARD, "untitled.txt", "", "win")
+    IF P == NULL THEN
+        RETURN false
+    END IF
+    State["path"] = P
+    RETURN SaveTo()
+END FUNCTION
+
+FUNCTION ConfirmDiscard()
+    IF State["dirty"] == false THEN
+        RETURN true
+    END IF
+    Answer = G.yes_no_cancel("Save changes to ${FileName()}?", "Notepad")
+    IF Answer == "cancel" THEN
+        RETURN false
+    END IF
+    IF Answer == "yes" THEN
+        RETURN SaveTo()
+    END IF
+    RETURN true
+END FUNCTION
+
+# ----------------------------------------------------------------------------
+# File handlers
+# ----------------------------------------------------------------------------
+SUB NewFile(E)
+    DoNew()
+END SUB
+
+FUNCTION DoNew()
+    IF ConfirmDiscard() == false THEN
+        RETURN false
+    END IF
+    State["path"] = ""
+    LoadText("")
+    G.statusbar_set("win", "New document", 0)
+    RETURN true
+END FUNCTION
+
+SUB OpenFile(E)
+    DoOpen()
+END SUB
+
+FUNCTION DoOpen()
+    IF ConfirmDiscard() == false THEN
+        RETURN false
+    END IF
+    P = G.file_open_dialog("Open text file", WILDCARD, "", "win")
+    IF P == NULL THEN
+        RETURN false
+    END IF
+    TRY
+        F = open(P, "r", encoding="utf-8", errors="replace")
+        Text = F.read()
+        F.close()
+        State["path"] = P
+        LoadText(Text)
+        G.statusbar_set("win", FileName(), 0)
+        RETURN true
+    CATCH Err
+        G.alert("Could not open ${P}\n\n${Err}", "Open failed", "error")
+        RETURN false
+    END TRY
+END FUNCTION
+
+SUB SaveFile(E)
+    SaveTo()
+END SUB
+
+SUB SaveFileAs(E)
+    SaveAs()
+END SUB
+
+SUB ExitApp(E)
+    DoExit()
+END SUB
+
+FUNCTION DoExit()
+    IF ConfirmDiscard() == false THEN
+        RETURN false
+    END IF
+    G.quit_app()
+    RETURN true
+END FUNCTION
+
+# ----------------------------------------------------------------------------
+# Edit handlers
+# ----------------------------------------------------------------------------
+SUB DoUndo(E)
+    G.editor_undo("pad")
+END SUB
+
+SUB DoRedo(E)
+    G.editor_redo("pad")
+END SUB
+
+SUB DoCut(E)
+    G.editor_cut("pad")
+END SUB
+
+SUB DoCopy(E)
+    G.editor_copy("pad")
+END SUB
+
+SUB DoPaste(E)
+    G.editor_paste("pad")
+END SUB
+
+SUB DoSelectAll(E)
+    G.editor_select_all("pad")
+END SUB
+
+SUB InsertTimeDate(E)
+    G.editor_insert("pad", TIME.strftime("%I:%M %p %m/%d/%Y"))
+    State["dirty"] = true
+    UpdateTitle()
+END SUB
+
+# ----------------------------------------------------------------------------
+# Format / Help handlers
+# ----------------------------------------------------------------------------
+SUB ToggleWrap(E)
+    IF State["wrap"] THEN
+        State["wrap"] = false
+        G.editor_set_wrap("pad", "none")
+        G.menu_check("miWrap", "mFormat", false)
+        G.statusbar_set("win", "Word wrap off", 0)
+    ELSE
+        State["wrap"] = true
+        G.editor_set_wrap("pad", "word")
+        G.menu_check("miWrap", "mFormat", true)
+        G.statusbar_set("win", "Word wrap on", 0)
+    END IF
+END SUB
+
+SUB ChooseFont(E)
+    F = G.font_dialog("Notepad font", "win")
+    IF F != NULL THEN
+        G.editor_set_font("pad", F.GetFaceName(), F.GetPointSize())
+        G.statusbar_set("win", "Font: ${F.GetFaceName()} ${F.GetPointSize()}pt", 0)
+    END IF
+END SUB
+
+SUB AboutApp(E)
+    G.alert("Notepad clone\n\nA complete text editor written in the pylua\nBASIC dialect, built entirely with the yabgui API.\n\nNo wx code required.", "About Notepad")
+END SUB
+
+# ----------------------------------------------------------------------------
+# Build the UI
+# ----------------------------------------------------------------------------
+G.window_open(name="win", title="Untitled - Notepad (pylua BASIC)",
+              size=(900, 650), min_size=(400, 300))
+
+G.menu("mFile", "win", "&File")
+G.menu_item("miNew", "mFile", "&New\tCtrl+N", NewFile)
+G.menu_item("miOpen", "mFile", "&Open...\tCtrl+O", OpenFile)
+G.menu_item("miSave", "mFile", "&Save\tCtrl+S", SaveFile)
+G.menu_item("miSaveAs", "mFile", "Save &As...\tCtrl+Shift+S", SaveFileAs)
+G.menu_item("miSep1", "mFile", "-", NULL, kind="separator")
+G.menu_item("miExit", "mFile", "E&xit\tAlt+F4", ExitApp)
+
+G.menu("mEdit", "win", "&Edit")
+G.menu_item("miUndo", "mEdit", "&Undo\tCtrl+Z", DoUndo)
+G.menu_item("miRedo", "mEdit", "&Redo\tCtrl+Y", DoRedo)
+G.menu_item("miSep2", "mEdit", "-", NULL, kind="separator")
+G.menu_item("miCut", "mEdit", "Cu&t\tCtrl+X", DoCut)
+G.menu_item("miCopy", "mEdit", "&Copy\tCtrl+C", DoCopy)
+G.menu_item("miPaste", "mEdit", "&Paste\tCtrl+V", DoPaste)
+G.menu_item("miSep3", "mEdit", "-", NULL, kind="separator")
+G.menu_item("miSelAll", "mEdit", "Select &All\tCtrl+A", DoSelectAll)
+G.menu_item("miSep4", "mEdit", "-", NULL, kind="separator")
+G.menu_item("miTimeDate", "mEdit", "Time/&Date\tF5", InsertTimeDate)
+
+G.menu("mFormat", "win", "F&ormat")
+G.menu_item("miWrap", "mFormat", "&Word Wrap", ToggleWrap,
+            kind="check", checked=true)
+G.menu_item("miFont", "mFormat", "&Font...", ChooseFont)
+
+G.menu("mHelp", "win", "&Help")
+G.menu_item("miAbout", "mHelp", "&About", AboutApp)
+
+G.statusbar("win", 2, [-1, 160], "Ready")
+
+G.editor("pad", owner="win",
+         value="Welcome to Notepad (pylua BASIC)\n\n" +
+               "A complete text editor written in BASIC - the only import\n" +
+               "is yabgui; there is no wx code anywhere in this program.\n\n" +
+               "Try: File > Open, Format > Word Wrap, Edit > Time/Date (F5).\n",
+         language="text", theme="light", line_numbers=false, fold=false,
+         on_change=MarkDirty)
+
+G.editor_set_wrap("pad", "word")
+G.after(200, UpdateStatus)
+G.run()

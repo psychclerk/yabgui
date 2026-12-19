@@ -399,6 +399,38 @@ def image_api_check():
     g.window_close("t1_win")
 check("image_new/text/rect/circle/line/save/free API", image_api_check)
 
+def autofit_shrink_check():
+    # autofit=true frames must fit content both ways, respect a manual
+    # enlargement, and never snap a user-shrunk window down.
+    g.window_open(name="ShrinkWin", title="Shrink", size=(800, 600), autofit=True)
+    g.text(name="shrink_lbl", owner="ShrinkWin", text="hello world, this is content")
+    g.button(name="shrink_btn", owner="ShrinkWin", text="OK button")
+    g.refresh("ShrinkWin")
+    fr = g.frame("ShrinkWin")
+    fitted = tuple(fr.GetSize())
+    assert fitted[0] < 800, f"autofit must shrink to content, got {fitted}"
+    g.window_set("ShrinkWin", "size", (900, 700))
+    g.refresh("ShrinkWin")
+    assert fr.GetSize() == (900, 700), fr.GetSize()
+    g.window_set("ShrinkWin", "size", (400, 300))
+    g.refresh("ShrinkWin")
+    assert fr.GetSize() == (400, 300), fr.GetSize()
+    assert g.window_autofit("ShrinkWin") is True
+    assert tuple(fr.GetSize()) == fitted, fr.GetSize()
+    g.window_close("ShrinkWin")
+check("autofit fits both ways, respects manual resize", autofit_shrink_check)
+
+def editor_wrap_check():
+    g.window_open(name="WrapWin", title="Wrap")
+    ed = g.editor(name="wrap_ed", owner="WrapWin", value="a\nb\nc")
+    assert ed is not None
+    assert g.editor_set_wrap("wrap_ed", "word") is True
+    assert g.editor_set_wrap("wrap_ed", "none") is True
+    assert g.editor_set_wrap("missing_ed", "word") is False
+    g.window_close("WrapWin")
+check("editor_set_wrap word/none/guards", editor_wrap_check)
+
+
 
 fails = [r for r in results if r[1] == "FAIL"]
 for name, status, err in results:
