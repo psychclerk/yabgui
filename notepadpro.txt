@@ -403,7 +403,7 @@ FUNCTION DoNewTab(Text, Title, Path)
         Mode = "word"
     END IF
     G.editor_set_wrap(Ed, Mode)
-    ApplyScheme(Tab)
+    ApplyScheme(Ed)
     State["order"].append(Tab)
     G.tabview_select("tabs", TabCount() - 1)
     State["active"] = TabCount() - 1
