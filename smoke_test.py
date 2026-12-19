@@ -1,6 +1,6 @@
 """Smoke test for yabgui: import, pure helpers, and a real widget session
 under Xvfb (wx GTK3, no real display needed)."""
-import os, sys, traceback
+import os, sys, time, traceback
 
 os.environ.setdefault("WXKBD_DIRECTINPUT", "0")
 
@@ -215,9 +215,248 @@ def verify_timers_fired():
 check("after()/every() callbacks actually fire", verify_timers_fired)
 
 def demo_run():
-    g.after(1500, g.quit_app)   # _demo() enters its own run()/MainLoop
+    g.after(2500, g.quit_app)   # _demo() enters its own run()/MainLoop
     g._demo()
-check("full _demo() builds and runs", demo_run)
+    kids = g.view("row_phone").GetChildren()
+    assert len(kids) == 2, [type(c).__name__ for c in kids]
+    tp = g.widget_get("txt_phone")
+    assert tp is not None and isinstance(tp, wx.TextCtrl)
+    assert g.widget_get("lbl_phone").GetLabel() == "Phone"
+    assert g.widget_get("sheet") is not None      # spreadsheet tab built
+    assert g.widget_get("sh_grid") is not None    # grid_ctrl tab built
+    assert g.grid_ctrl_count("sheet") == (10, 6)
+    assert g.sheet_get("sheet", "B2") == "150", g.sheet_get("sheet", "B2")
+    # docs tab controls must have real heights (no collapsed strips);
+    # inactive notebook pages are not laid out, so select each tab first
+    g.tabview_select("tabs", "Docs")
+    def _check_docs():
+        for n in ("rt", "ed", "md_view"):
+            h = g.widget_get(n).GetSize().GetHeight()
+            assert h >= 100, f"{n} height={h}"
+        bmp0 = g.widget_get("imgv.__img").GetBitmap()
+        assert g.image_viewer_zoom("imgv", 1.5) is True
+        bmp1 = g.widget_get("imgv.__img").GetBitmap()
+        assert (bmp1.GetWidth(), bmp1.GetHeight()) != (bmp0.GetWidth(), bmp0.GetHeight())
+        g.tabview_select("tabs", "Media")
+        g.after(200, _check_media)
+
+    def _check_media():
+        assert g.image_viewer_fit("imgv") is True
+        assert g.image_viewer_zoom_to("imgv", 2.0) is True
+        g.quit_app()
+
+    g.after(200, _check_docs)
+    import wx as _wx
+    _wx.GetApp().MainLoop()
+    # image viewer zoom must work and must not crash
+    bmp0 = g.widget_get("imgv.__img").GetBitmap()
+    assert g.image_viewer_zoom("imgv", 1.5) is True
+    bmp1 = g.widget_get("imgv.__img").GetBitmap()
+    assert (bmp1.GetWidth(), bmp1.GetHeight()) != (bmp0.GetWidth(), bmp0.GetHeight())
+    assert g.image_viewer_fit("imgv") is True
+    assert g.image_viewer_zoom_to("imgv", 2.0) is True
+check("full _demo() builds and runs (docs sizes, image zoom)", demo_run)
+
+def image_viewer_guards():
+    g.window_open(name="ImgWin", title="Images", size=(400, 300))
+    g.image_viewer(name="iv_bad", owner="ImgWin", path="", proportion=1, expand=True)
+    assert g.image_viewer_zoom("iv_bad", 1.5) is False
+    assert g.image_viewer_fit("iv_bad") is False
+    assert g.image_viewer_load("iv_bad", "does_not_exist.png") is False
+    import tempfile
+    fd, p = tempfile.mkstemp(suffix=".png"); os.close(fd)
+    os.remove(p)
+    g._demo_assets = None  # not needed here; draw via canvas-style bitmap
+    import wx
+    bmp = wx.Bitmap(120, 80)
+    dc = wx.MemoryDC(bmp)
+    dc.SetBackground(wx.Brush(wx.Colour(10, 200, 90)))
+    dc.Clear()
+    dc.SelectObject(wx.NullBitmap)
+    assert bmp.SaveFile(p, wx.BITMAP_TYPE_PNG)
+    assert g.image_viewer_load("iv_bad", p) is True
+    assert g.image_viewer_zoom("iv_bad", 2.0) is True
+    b = g.widget_get("iv_bad.__img").GetBitmap()
+    assert (b.GetWidth(), b.GetHeight()) == (240, 160), (b.GetWidth(), b.GetHeight())
+    os.remove(p)
+check("image_viewer zoom/load/fit guards", image_viewer_guards)
+
+def autofit_check():
+    g.window_open(name="FitWin", title="Fit", size=(220, 120), autofit=True)
+    g.text(name="fit_lbl", owner="FitWin", text="X" * 60, border=6)
+    def _check():
+        fr = g.frame("FitWin")
+        w0 = fr.GetSize().GetWidth()
+        assert w0 >= 400, f"autofit width={w0} (content is ~420 wide)"
+        g.window_set("FitWin", "size", (700, 500))
+        assert g.window_autofit("FitWin", grow_only=True) is False, \
+            "grow-only autofit should leave a large enough window alone"
+        assert fr.GetSize().GetWidth() == 700, fr.GetSize().Get()
+        assert g.window_autofit("FitWin", grow_only=False) is True
+        assert fr.GetSize().GetWidth() < 700, fr.GetSize().Get()
+        g.fit_window("FitWin")
+        g.quit_app()
+    g.after(600, _check)
+    g.run()
+check("window autofit (option, window_autofit, fit_window)", autofit_check)
+
+def spreadsheet_checks():
+    g.window_open(name="SheetWin", title="Sheets", size=(600, 300))
+    g.spreadsheet(name="sh", owner="SheetWin", rows=6, cols=4)
+    assert g.grid_ctrl_count("sh") == (6, 4)
+    assert g.grid_ctrl_get_col_label("sh", 0) == "A"
+    assert g.grid_ctrl_get_col_label("sh", 3) == "D"
+    for i, v in enumerate(["10", "20", "30"]):
+        assert g.sheet_set("sh", f"A{i+1}", v)
+    assert g.sheet_get("sh", "A1") == "10"
+    assert g.sheet_set("sh", "B1", "=A1+A2")
+    assert g.sheet_get("sh", "B1") == "30", g.sheet_get("sh", "B1")
+    assert g.sheet_set("sh", "B2", "=SUM(A1:A3)")
+    assert g.sheet_get("sh", "B2") == "60", g.sheet_get("sh", "B2")
+    assert g.sheet_set("sh", "B3", "=AVG(A1:A3)")
+    assert g.sheet_get("sh", "B3") == "20", g.sheet_get("sh", "B3")
+    assert g.sheet_set("sh", "B4", "=MIN(A1:A3)*2")
+    assert g.sheet_get("sh", "B4") == "20", g.sheet_get("sh", "B4")
+    assert g.sheet_set("sh", "B5", "=MAX(A1:A3)")
+    assert g.sheet_get("sh", "B5") == "30", g.sheet_get("sh", "B5")
+    assert g.sheet_set("sh", "C1", "=COUNT(A1:A3)")
+    assert g.sheet_get("sh", "C1") == "3", g.sheet_get("sh", "C1")
+    assert g.sheet_set("sh", "C2", "=1/0")
+    assert g.sheet_get("sh", "C2") == "#DIV/0", g.sheet_get("sh", "C2")
+    assert g.sheet_set("sh", "C3", "=nosuchfunc(A1)")
+    assert g.sheet_get("sh", "C3") == "#ERR", g.sheet_get("sh", "C3")
+    assert g.sheet_set("sh", "C4", "=A1+A1")
+    assert g.sheet_get("sh", "C4") == "20", g.sheet_get("sh", "C4")
+    assert g.sheet_raw("sh", "B1") == "=A1+A2"
+    assert g.sheet_set("sh", "D1", "=B2+5")
+    assert g.sheet_get("sh", "D1") == "65", g.sheet_get("sh", "D1")
+    assert g.sheet_set("sh", "A1", "15")
+    assert g.sheet_get("sh", "B2") == "65", g.sheet_get("sh", "B2")
+    assert g.sheet_get("sh", "D1") == "70", g.sheet_get("sh", "D1")
+    assert g.sheet_set("sh", "Z99", "out") is False
+    assert g.sheet_get("sh", "bogus") is None
+    assert g.sheet_clear("sh")
+    assert g.grid_ctrl_get("sh", 0, 0) == ""
+    assert g.sheet_to_csv is not None and g.sheet_raw is not None
+check("spreadsheet formulas + refs + errors", spreadsheet_checks)
+
+def orphan_check():
+    g.window_open(name="MaskWin", title="Mask", size=(400, 200))
+    g.box(name="mrow", owner="MaskWin", orientation="horizontal", expand=True)
+    g.masked_input(name="mtxt", owner="mrow", mask="!!!-bad-mask", placeholder="x")
+    kids = g.view("mrow").GetChildren()
+    assert len(kids) == 1, [type(c).__name__ for c in kids]
+    assert isinstance(g.widget_get("mtxt"), wx.TextCtrl)
+check("masked_input leaves no orphan on bad mask", orphan_check)
+
+def script_mode_check():
+    import subprocess, tempfile
+    # 'python yabgui.py' must reach the MainLoop with no traceback (catches
+    # entry-point-before-definition ordering bugs that imports never hit).
+    env = dict(os.environ)
+    with open(os.devnull, "w") as devnull:
+        proc = subprocess.Popen([sys.executable, "yabgui.py"],
+                                cwd=os.path.dirname(os.path.abspath(__file__)),
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                env=env, text=True)
+        try:
+            time.sleep(8)
+            crashed = proc.poll() is not None
+            if crashed:
+                out, err = proc.communicate()
+                raise AssertionError("yabgui.py exited early:\n" + (err or out)[-800:])
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+check("python yabgui.py runs as a script", script_mode_check)
+
+def image_api_check():
+    import tempfile
+    # Off-screen image generation API: create, draw, save, verify PNG, free.
+    tmp = tempfile.mkdtemp(prefix="yabgui_img_")
+    p1 = os.path.join(tmp, "smoke.png")
+    p2 = os.path.join(tmp, "smoke.jpg")
+    ok = g.image_new("t1", 120, 80, "#1e293b")
+    assert ok, "image_new returned False"
+    assert g.image_text("t1", 10, 10, "smoke", "#ffffff", 12, True)
+    assert g.image_rect("t1", 5, 40, 30, 20, "#ef4444", True)
+    assert g.image_circle("t1", 90, 40, 15, "#facc15", True)
+    assert g.image_line("t1", 0, 79, 119, 79, "#22c55e", 2)
+    assert g.image_save("t1", p1) and os.path.isfile(p1) and os.path.getsize(p1) > 0
+    assert g.image_save("t1", p2, "jpg") and os.path.isfile(p2) and os.path.getsize(p2) > 0
+    assert g.image_free("t1")
+    assert not g.image_save("t1", p1), "save after free must fail"
+    # Drawing on a non-existent name is a guarded no-op, not a crash.
+    assert not g.image_rect("missing", 0, 0, 5, 5)
+    # Saved file loads back into an image() widget inside a real window.
+    g.window_open(name="t1_win", title="img api")
+    w = g.image(name="t1_view", owner="t1_win", path=p1)
+    assert w is not None
+    g.window_close("t1_win")
+check("image_new/text/rect/circle/line/save/free API", image_api_check)
+
+def autofit_shrink_check():
+    # autofit=true frames must fit content both ways, respect a manual
+    # enlargement, and never snap a user-shrunk window down.
+    g.window_open(name="ShrinkWin", title="Shrink", size=(800, 600), autofit=True)
+    g.text(name="shrink_lbl", owner="ShrinkWin", text="hello world, this is content")
+    g.button(name="shrink_btn", owner="ShrinkWin", text="OK button")
+    g.refresh("ShrinkWin")
+    fr = g.frame("ShrinkWin")
+    fitted = tuple(fr.GetSize())
+    assert fitted[0] < 800, f"autofit must shrink to content, got {fitted}"
+    g.window_set("ShrinkWin", "size", (900, 700))
+    g.refresh("ShrinkWin")
+    assert fr.GetSize() == (900, 700), fr.GetSize()
+    g.window_set("ShrinkWin", "size", (400, 300))
+    g.refresh("ShrinkWin")
+    assert fr.GetSize() == (400, 300), fr.GetSize()
+    assert g.window_autofit("ShrinkWin") is True
+    assert tuple(fr.GetSize()) == fitted, fr.GetSize()
+    g.window_close("ShrinkWin")
+check("autofit fits both ways, respects manual resize", autofit_shrink_check)
+
+def editor_wrap_check():
+    g.window_open(name="WrapWin", title="Wrap")
+    ed = g.editor(name="wrap_ed", owner="WrapWin", value="a\nb\nc")
+    assert ed is not None
+    assert g.editor_set_wrap("wrap_ed", "word") is True
+    assert g.editor_set_wrap("wrap_ed", "none") is True
+    assert g.editor_set_wrap("missing_ed", "word") is False
+    g.window_close("WrapWin")
+check("editor_set_wrap word/none/guards", editor_wrap_check)
+
+def tabview_set_text_check():
+    g.window_open(name="TvWin", title="Tabs")
+    g.tabview("tv", owner="TvWin")
+    g.tabview_add("tv_p1", "tv", text="Alpha")
+    g.tabview_add("tv_p2", "tv", text="Beta")
+    assert g.tabview_text("tv", 0) == "Alpha"
+    assert g.tabview_set_text("tv", 0, "Alpha *") is True
+    assert g.tabview_text("tv", 0) == "Alpha *"
+    assert g.tabview_set_text("tv", 9, "Nope") is False
+    g.window_close("TvWin")
+check("tabview_set_text rename + guards", tabview_set_text_check)
+
+def editor_language_check():
+    g.window_open(name="LangWin", title="Lang")
+    ed = g.editor(name="lang_ed", owner="LangWin", value="FUNCTION F()\n",
+                  language="text")
+    assert ed is not None
+    assert g.editor_get_language("lang_ed") == "text"
+    assert g.editor_set_language("lang_ed", "pylua") is True
+    assert g.editor_get_language("lang_ed") == "pylua"
+    assert g.editor_set_language("lang_ed", "json") is True
+    assert g.editor_get_language("lang_ed") == "json"
+    assert g.editor_set_language("lang_ed", "klingon") is False
+    g.window_close("LangWin")
+check("editor_set_language pylua/text + tracking", editor_language_check)
+
+
 
 fails = [r for r in results if r[1] == "FAIL"]
 for name, status, err in results:

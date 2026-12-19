@@ -1,0 +1,1008 @@
+# ============================================================================
+# demo.txt - The yabgui demo tour, written in the PyLua BASIC dialect.
+#
+# This is a 1:1 port of the _demo() application included at the bottom of
+# yabgui.py: same menus, toolbar, status bar, and all eight tabs (Form,
+# Data, Sheets, Markdown, HTML, Docs, Media, Widgets).
+#
+# Run:   python pylua.py demo.txt
+# Needs: pylua.py + yabgui.py in the same folder (pip install wxpython).
+#
+# Dialect notes:
+#   - Uppercase statement keywords (SUB / IF / THEN / ELSEIF / END / FOR /
+#     WHILE / SELECT / TRY / CATCH / ...), uppercase builtins WITH parens:
+#     PRINT("..."), LEN(X), STRING(X)
+#   - Module names, method names and keyword args stay lowercase:
+#         import yabgui AS G     /    G.window_open(name="Main", ...)
+#   - Booleans are true/false; single '=' assigns, '==' compares
+#   - "${expr}" interpolates into strings;  "#"/REM are comments
+#   - FOR I = 1, 40 DO ... END (numeric)  |  FOR X IN Seq DO ... END
+#   - Keyword args named like SELECT's DEFAULT ("default=") must be passed
+#     positionally
+# ============================================================================
+
+import yabgui AS G
+import os AS OS
+import time AS TIME
+import tempfile AS TF
+
+# ----------------------------------------------------------------------------
+# Demo content (same texts as the yabgui.py demo)
+# ----------------------------------------------------------------------------
+DEMO_MD = "# Markdown Editor\n\nType **markdown** on the left and see the *rendered* HTML on the right.\n\n## Features\n\n- Bold (`**b**`), italic (`*i*`), `code`, ~~strike~~\n- Headings, lists, tables, blockquotes\n- Live preview with Find/Replace (Ctrl+F)\n\n> This is a blockquote.\n\n| Widget      | Status |\n|-------------|--------|\n| Markdown    | OK     |\n| HTML viewer | OK     |\n| Find/Replace| OK     |\n\n```python\nimport yabgui as g\ng.alert(\"Hello, world!\")\n```\n\nPress **Ctrl+F** to open Find / Replace.\n"
+
+DEMO_HTML = "<h1>HTML Viewer</h1>\n<p>This is a <b>wx.html.HtmlWindow</b> with <i>history</i> and\n<a href=\"https://www.wxpython.org\">external links</a>.</p>\n<ul><li>Back / Forward buttons above</li><li>Find text</li>\n<li>Renders markdown-exported HTML too</li></ul>\n<table border=\"1\" cellpadding=\"4\"><tr><th>A</th><th>B</th></tr>\n<tr><td>1</td><td>2</td></tr></table>\n"
+
+# ----------------------------------------------------------------------------
+# State kept in dicts (SUB bodies cannot rebind module globals)
+# ----------------------------------------------------------------------------
+SpinnerState = {"running": true}
+
+# Demo worker (same as _slow_task in yabgui.py): reports progress, returns
+# a string. yabgui's run_worker passes progress= as a keyword.
+FUNCTION SlowTask(progress)
+    FOR I = 1, 5 DO
+        TIME.sleep(0.4)
+        IF progress != NULL THEN
+            progress(I * 20)
+        END IF
+    END FOR
+    RETURN "done at " + TIME.strftime("%H:%M:%S")
+END FUNCTION
+
+# ----------------------------------------------------------------------------
+# PNG assets generated at runtime with yabgui's off-screen image API
+# (image_new / image_text / image_circle / image_rect / image_save) - no wx code
+FUNCTION DemoAssets()
+    Result = {}
+    TRY
+        Dir = OS.path.join(TF.gettempdir(), "yabgui_basic_assets")
+        OS.makedirs(Dir, exist_ok=true)
+
+        IF G.image_new("splash", 260, 150, "#1e293b") THEN
+            G.image_text("splash", 32, 34, "yabgui", "#ffffff", 24, true)
+            G.image_text("splash", 32, 84, "Professional GUI API - BASIC demo", "#ffffff", 10)
+            G.image_text("splash", 32, 104, "Loading widgets...", "#ffffff", 10)
+            P = OS.path.join(Dir, "splash.png")
+            IF G.image_save("splash", P) THEN
+                Result["splash"] = P
+            END IF
+            G.image_free("splash")
+        END IF
+
+        IF G.image_new("photo", 320, 200, "#0ea5e9") THEN
+            G.image_circle("photo", 240, 50, 28, "#facc15", true)
+            G.image_rect("photo", 20, 110, 280, 70, "#22c55e", true)
+            G.image_rect("photo", 40, 90, 60, 40, "#ef4444", true)
+            G.image_rect("photo", 120, 70, 60, 60, "#ef4444", true)
+            P = OS.path.join(Dir, "photo.png")
+            IF G.image_save("photo", P) THEN
+                Result["photo"] = P
+            END IF
+            G.image_free("photo")
+        END IF
+    CATCH E
+        PASS
+    END TRY
+    RETURN Result
+END FUNCTION
+
+# Wizard (Help menu) - same 3 pages as _demo_wizard
+# ----------------------------------------------------------------------------
+SUB WizardWelcome(V)
+    G.text(name=V + ".p", owner=V,
+           text="Welcome to the yabgui setup wizard.", border=12)
+END SUB
+
+SUB WizardConfig(V)
+    G.box(name=V + ".f", owner=V, orientation="vertical", expand=true, border=12)
+    G.box(name=V + ".row_srv", owner=V + ".f", orientation="horizontal", expand=true, border=6)
+    G.label(name=V + ".lbl_srv", owner=V + ".row_srv", text_="Server",
+            bold=true, align="center_v", border=4)
+    G.textedit(name=V + ".srv", owner=V + ".row_srv", value="localhost",
+               proportion=1, expand=true)
+    G.box(name=V + ".row_port", owner=V + ".f", orientation="horizontal", expand=true, border=6)
+    G.label(name=V + ".lbl_port", owner=V + ".row_port", text_="Port",
+            bold=true, align="center_v", border=4)
+    G.spin(name=V + ".port", owner=V + ".row_port", min_val=1, max_val=65535,
+           value=8080, proportion=1)
+END SUB
+
+SUB WizardFinish(V)
+    G.text(name=V + ".p", owner=V, text="Click Finish to complete setup.", border=12)
+END SUB
+
+SUB RunWizard(E)
+    G.wizard_create(name="wiz", title="Setup Wizard")
+    G.wizard_add_page("wiz", "Welcome", builder=WizardWelcome)
+    G.wizard_add_page("wiz", "Configuration", builder=WizardConfig)
+    G.wizard_add_page("wiz", "Finish", builder=WizardFinish)
+    IF G.wizard_run("wiz") THEN
+        G.alert("Wizard completed!", alert_type="info")
+    END IF
+END SUB
+
+# ----------------------------------------------------------------------------
+# File menu
+# ----------------------------------------------------------------------------
+SUB MenuOpen(E)
+    Path = G.file_open_dialog("Open", "All files (*.*)|*.*")
+    IF Path THEN
+        G.recent_files_add(path=Path, on_open=RecentOpen)
+        G.statusbar_set("Main", "Opened: " + OS.path.basename(Path), 0)
+    END IF
+END SUB
+
+SUB MenuExport(E)
+    Path = G.file_save_dialog("Export", "CSV (*.csv)|*.csv", default_file="data.csv")
+    IF NOT Path THEN
+        RETURN
+    END IF
+    IF G.data_table_export("dt", Path) THEN
+        G.alert("Exported to " + Path, alert_type="info")
+    ELSE
+        G.alert("Export failed", alert_type="error")
+    END IF
+END SUB
+
+SUB MenuQuit(E)
+    G.quit_app()
+END SUB
+
+# ----------------------------------------------------------------------------
+# Edit menu
+# ----------------------------------------------------------------------------
+SUB MenuFind(E)
+    G.find_replace_dialog("md_editor.__editor")
+END SUB
+
+SUB MenuFindHtml(E)
+    G.find_replace_dialog("html_text")
+END SUB
+
+SUB MenuCopy(E)
+    G.clipboard_set_text(G.get_prop("md_editor", "markdown") or "")
+END SUB
+
+SUB MenuPaste(E)
+    G.alert("Pasted: " + STRING(G.clipboard_get_text())[0:60])
+END SUB
+
+# ----------------------------------------------------------------------------
+# View menu
+# ----------------------------------------------------------------------------
+SUB ViewLight(E)
+    G.theme_apply("light", "Main")
+END SUB
+
+SUB ViewDark(E)
+    G.theme_apply("dark", "Main")
+END SUB
+
+SUB ViewSlate(E)
+    G.theme_apply("slate", "Main")
+END SUB
+
+SUB PanelAToggled(E)
+    G.statusbar_set("Main", "Panel A toggled", 1)
+END SUB
+
+SUB BarInfo(E)
+    G.alert("Menus in bar: " + STRING(G.menubar_get("__default__", "Main").GetMenuCount()))
+END SUB
+
+# ----------------------------------------------------------------------------
+# Dialogs menu
+# ----------------------------------------------------------------------------
+SUB DlgAlert(E)
+    G.alert("Hello from yabgui!")
+END SUB
+
+SUB DlgConfirm(E)
+    G.alert("You chose: " + STRING(G.confirm("Continue?")))
+END SUB
+
+SUB DlgYnc(E)
+    G.alert("You chose: " + STRING(G.yes_no_cancel("Save before exit?")))
+END SUB
+
+SUB DlgInput(E)
+    G.alert("You typed: " + STRING(G.input_dialog("Your name:")))
+END SUB
+
+SUB DlgPwd(E)
+    G.alert("Password length: " + STRING(LEN(G.password_dialog() or "")))
+END SUB
+
+SUB DlgNum(E)
+    G.alert("Number: " + STRING(G.number_dialog("Pick:", "Number", 50)))
+END SUB
+
+SUB DlgChoice(E)
+    G.alert("Choice: " + STRING(G.choice_dialog("Pick one:", "Choose", ["Red", "Green", "Blue"])))
+END SUB
+
+SUB DlgMulti(E)
+    G.alert("Picked: " + STRING(G.multi_choice_dialog("Pick many:", "Choose", ["A", "B", "C", "D"])))
+END SUB
+
+SUB DlgColor(E)
+    G.alert("Color: " + STRING(G.color_dialog()))
+END SUB
+
+SUB DlgFont(E)
+    G.alert("Font: " + STRING(G.font_dialog()))
+END SUB
+
+SUB DlgAbout(E)
+    G.about_dialog("yabgui", "2.0",
+                   "Professional declarative GUI API for wxPython.",
+                   copyright_="\u00a9 2026", website="https://example.com",
+                   developers=["yabgui team"])
+END SUB
+
+SUB HelpContents(E)
+    G.tabview_select("tabs", "Markdown")
+END SUB
+
+SUB RecentOpen(P)
+    G.alert("Open recent: " + STRING(P))
+END SUB
+
+# ----------------------------------------------------------------------------
+# Toolbar
+# ----------------------------------------------------------------------------
+SUB TbNew(E)
+    G.alert("New")
+END SUB
+
+SUB TbOpen(E)
+    G.alert("Open: " + STRING(G.file_open_dialog()))
+END SUB
+
+SUB TbSave(E)
+    G.alert("Save: " + STRING(G.file_save_dialog()))
+END SUB
+
+SUB TbFind(E)
+    G.find_replace_dialog("md_editor.__editor")
+END SUB
+
+SUB TbCopy(E)
+    G.clipboard_set_text(G.get_prop("md_editor", "markdown") or "")
+END SUB
+
+SUB WorkerDone(R)
+    G.statusbar_set("Main", "Done: " + STRING(R), 1)
+END SUB
+
+SUB WorkerProgress(P)
+    G.statusbar_set("Main", "Progress: " + STRING(P), 1)
+END SUB
+
+SUB TbRun(E)
+    G.run_worker(SlowTask, on_done=WorkerDone, on_progress=WorkerProgress)
+END SUB
+
+SUB TbThemePicked(E)
+    G.theme_apply(G.get_prop("tbi_theme", "selected").lower(), "Main")
+END SUB
+
+# ----------------------------------------------------------------------------
+# Form tab handlers (validation + submit, same checks as the Python demo)
+# ----------------------------------------------------------------------------
+SUB FormTyping(E)
+    G.statusbar_set("Main", "Typing: " + STRING(G.get_prop("txt_name", "value")), 0)
+END SUB
+
+SUB RolePicked(E)
+    G.statusbar_set("Main", "Role: " + STRING(G.get_prop("cbo_role", "selected")), 1)
+END SUB
+
+SUB FormRating(E)
+    G.statusbar_set("Main", "Rating: " + STRING(G.rating_get("rt_experience")), 2)
+END SUB
+
+FUNCTION NameRequired(V)
+    RETURN LEN(STRING(V)) > 0
+END FUNCTION
+
+FUNCTION EmailValid(V)
+    RETURN LEN(STRING(V)) > 3 AND "@" IN STRING(V)
+END FUNCTION
+
+SUB FormValidate(E)
+    V = G.validators()
+    Result = G.validate(("txt_name", V["required"], "Name is required"),
+                        ("txt_email", V["email"], "Email is invalid"),
+                        ("txt_phone", V["required"], "Phone is required"))
+    IF Result[0] THEN
+        G.alert("All fields valid!", alert_type="info")
+        G.stepper_set("st_steps", 2)
+    ELSE
+        Msg = ""
+        FOR M IN Result[1] DO
+            Msg = Msg + M + "\n"
+        END FOR
+        G.alert(Msg, title="Validation", alert_type="error")
+    END IF
+END SUB
+
+SUB FormSubmit(E)
+    G.alert("Name: " + STRING(G.get_prop("txt_name", "value")) + "\n" +
+            "Email: " + STRING(G.get_prop("txt_email", "value")) + "\n" +
+            "Role: " + STRING(G.get_prop("cbo_role", "selected")) + "\n" +
+            "Country: " + STRING(G.get_prop("cbo_country", "value")) + "\n" +
+            "DOB: " + STRING(G.datepicker_value("dp_dob")) + "\n" +
+            "Agree: " + STRING(G.get_prop("chk_agree", "checked")) + "\n" +
+            "Rating: " + STRING(G.rating_get("rt_experience")))
+END SUB
+
+SUB FormValidateClick(E)
+    FormValidate(E)
+END SUB
+
+# ----------------------------------------------------------------------------
+# Data tab handlers (tree, context menu, table filter)
+# ----------------------------------------------------------------------------
+SUB TreePicked(E)
+    G.statusbar_set("Main", G.tree_get_selected_text("tree"), 1)
+END SUB
+
+SUB TreePopup(E)
+    G.popup_menu(name="tree_ctx", owner="tree")
+END SUB
+
+SUB CtxOpen(E)
+    G.alert("Open: " + G.tree_get_selected_text("tree"))
+END SUB
+
+SUB CtxRename(E)
+    G.alert("Rename")
+END SUB
+
+SUB CtxDelete(E)
+    G.alert("Delete")
+END SUB
+
+SUB DtSearch(E)
+    G.data_table_filter("dt", G.get_prop("dt_search", "value"))
+END SUB
+
+SUB DtClear(E)
+    G.set_prop("dt_search", "value", "")
+    G.data_table_clear_filter("dt")
+END SUB
+
+SUB DtPicked(E)
+    Idx = G.listctrl_selected("dt")
+    G.statusbar_set("Main", "Row: " + STRING(G.listctrl_row("dt", Idx)), 2)
+END SUB
+
+SUB DtActivated(E)
+    G.alert("Activated: " + STRING(G.listctrl_row("dt", G.listctrl_selected("dt"))))
+END SUB
+
+# ----------------------------------------------------------------------------
+# Sheets tab handlers (grid + spreadsheet)
+# ----------------------------------------------------------------------------
+SUB GridChanged(E)
+    G.statusbar_set("Main", "Grid edit: row " + STRING(E.GetRow() + 1) +
+                    ", col " + STRING(E.GetCol() + 1), 1)
+END SUB
+
+SUB SheetChanged(E)
+    G.statusbar_set("Main", "Sheet: " + STRING(G._col_letters(E.GetCol())) +
+                    STRING(E.GetRow() + 1) + " = " +
+                    STRING(G.sheet_get("sheet", (E.GetRow(), E.GetCol()))), 1)
+END SUB
+
+SUB AddTotals(E)
+    G.sheet_set("sheet", "A6", "TOTAL")
+    G.sheet_set("sheet", "B6", "=SUM(B1:B5)")
+    G.sheet_set("sheet", "C6", "=SUM(C1:C5)")
+END SUB
+
+SUB SaveSheetCsv(E)
+    P = G.file_save_dialog("Save sheet", "CSV (*.csv)|*.csv", default_file="sheet.csv")
+    IF P THEN
+        IF G.sheet_to_csv("sheet", P) THEN
+            G.alert("Saved", alert_type="info")
+        ELSE
+            G.alert("Save failed", alert_type="error")
+        END IF
+    END IF
+END SUB
+
+# ----------------------------------------------------------------------------
+# Markdown / HTML tab handlers
+# ----------------------------------------------------------------------------
+SUB ExportMd(E)
+    P = G.file_save_dialog("Export HTML", "HTML (*.html)|*.html", default_file="page.html")
+    IF P AND G.markdown_editor_export_html("md_editor", P) THEN
+        G.alert("Exported to " + P, alert_type="info")
+    END IF
+END SUB
+
+SUB MdChanged(S)
+    G.statusbar_set("Main", STRING(LEN(S)) + " chars", 0)
+END SUB
+
+SUB HtmlBack(E)
+    G.htmlview_back("html_text")
+END SUB
+
+SUB HtmlFwd(E)
+    G.htmlview_forward("html_text")
+END SUB
+
+SUB HtmlFind(E)
+    G.find_replace_dialog("html_text", replace=false)
+END SUB
+
+SUB HtmlLoadSample(E)
+    G.htmlview_set("html_text", DEMO_HTML)
+END SUB
+
+SUB HtmlLink(Href)
+    G.alert("Link clicked: " + STRING(Href))
+END SUB
+
+# ----------------------------------------------------------------------------
+# Media / Widgets tab handlers
+# ----------------------------------------------------------------------------
+SUB PaintClicked(Cv, X, Y)
+    G.canvas_circle("cv", X, Y, 8, color="#ef4444", fill=true)
+END SUB
+
+SUB ThemeSwitched(E)
+    IF G.get_prop("sw_dark", "checked") THEN
+        G.theme_apply("dark", "Main")
+    ELSE
+        G.theme_apply("light", "Main")
+    END IF
+END SUB
+
+SUB SpinnerToggle(E)
+    IF SpinnerState["running"] THEN
+        G.activity_stop("ind_spin")
+        SpinnerState["running"] = false
+        G.set_prop("ind_spin_toggle", "text", "Start spinner")
+    ELSE
+        G.activity_start("ind_spin")
+        SpinnerState["running"] = true
+        G.set_prop("ind_spin_toggle", "text", "Stop spinner")
+    END IF
+END SUB
+
+SUB FvPicked(E)
+    G.statusbar_set("Main", G.folderview_path("fv"), 2)
+END SUB
+
+SUB WorkerBtnDone(R)
+    G.alert("Result: " + STRING(R))
+END SUB
+
+SUB RunWorkerBtn(E)
+    G.run_worker(SlowTask, on_done=WorkerBtnDone, on_progress=WorkerProgress)
+END SUB
+
+FUNCTION BusyWork()
+    TIME.sleep(1)
+    G.busy()
+    RETURN NULL
+END FUNCTION
+
+SUB BusyDone(R)
+    PASS
+END SUB
+
+SUB BusyBtn(E)
+    G.run_worker(BusyWork, on_done=BusyDone)
+END SUB
+
+SUB ToastBtn(E)
+    G.toast("yabgui", "Hello from the system tray!")
+END SUB
+
+SUB YncBtn(E)
+    G.alert("You chose: " + STRING(G.yes_no_cancel("Save your work before exiting?")))
+END SUB
+
+SUB ChildWinBtn(E)
+    G.child_window("win_child", "Main", title="Child window")
+END SUB
+
+FUNCTION DataRows()
+    Rows = []
+    FOR I = 1, 40 DO
+        Score = 60 + (I * 7) % 40
+        Row = [STRING(I), "User " + STRING(I), "user" + STRING(I) + "@x.com", STRING(Score)]
+        Rows.append(Row)
+    END FOR
+    RETURN Rows
+END FUNCTION
+
+SUB IndSlid(E)
+    G.progress_update("ind_gauge", G.get_prop("ind_slider", "value"))
+    G.statusbar_set("Main", "Slider: " + STRING(G.get_prop("ind_slider", "value")), 1)
+END SUB
+
+SUB CtlToggled(E)
+    G.statusbar_set("Main", "Pinned: " + STRING(G.get_prop("ctl_toggle", "value")), 1)
+END SUB
+
+SUB CtlBmpClick(E)
+    G.alert("Bitmap button clicked")
+END SUB
+
+SUB CtlListPicked(E)
+    G.statusbar_set("Main", "Listbox: " + STRING(G.get_prop("ctl_lb", "value")), 1)
+END SUB
+
+SUB CtlListPicked2(E)
+    G.statusbar_set("Main", "listctrl select", 1)
+END SUB
+
+SUB CtlCheckChanged(E)
+    G.statusbar_set("Main", "Checked: " + STRING(G.check_listbox_checked("ctl_clb")), 1)
+END SUB
+
+SUB CtlTreeChecked(Item)
+    G.statusbar_set("Main", "tree check toggled", 1)
+END SUB
+
+# ----------------------------------------------------------------------------
+# Lifecycle / shortcuts
+# ----------------------------------------------------------------------------
+SUB SaveAll()
+    G.window_save_geometry("Main")
+    G.save_state()
+    G.settings_save()
+END SUB
+
+SUB ToggleTheme(E)
+    IF G.theme_get() == "light" THEN
+        G.theme_apply("dark", "Main")
+    ELSE
+        G.theme_apply("light", "Main")
+    END IF
+END SUB
+
+SUB ToggleFullscreen(E)
+    G.window_set("Main", "fullscreen",
+                 NOT G.window_get("Main", "fullscreen"))
+END SUB
+
+# ============================================================================
+# Build the application (same order as _demo() in yabgui.py)
+# ============================================================================
+
+G.window_open(name="Main", title="YAB Professional GUI API - BASIC demo", size=(1180, 760))
+G.window_restore_geometry("Main")
+Assets = DemoAssets()
+
+# ---- Menu bar -------------------------------------------------------------
+G.menu(name="file", owner="Main", label="&File")
+G.menu_item(name="mi_open", owner="file", text="&Open...\tCtrl+O", handler=MenuOpen)
+G.menu_item(name="mi_save", owner="file", text="&Save...\tCtrl+S",
+            handler=TbSave)
+G.menu_item(name="mi_sep1", owner="file", text="-", kind="separator")
+G.menu_item(name="mi_export", owner="file", text="&Export data table as CSV...",
+            handler=MenuExport)
+G.menu_item(name="mi_sep2", owner="file", text="-", kind="separator")
+G.menu_item(name="mi_quit", owner="file", text="E&xit\tCtrl+Q", handler=MenuQuit)
+
+G.menu(name="edit", owner="Main", label="&Edit")
+G.menu_item(name="mi_find", owner="edit", text="&Find / Replace...\tCtrl+F", handler=MenuFind)
+G.menu_item(name="mi_find_html", owner="edit", text="Find in &HTML...", handler=MenuFindHtml)
+G.menu_item(name="mi_sep3", owner="edit", text="-", kind="separator")
+G.menu_item(name="mi_copy", owner="edit", text="&Copy\tCtrl+C", handler=MenuCopy)
+G.menu_item(name="mi_paste", owner="edit", text="&Paste\tCtrl+V", handler=MenuPaste)
+
+G.menu(name="view", owner="Main", label="&View")
+G.menu_item(name="mi_light", owner="view", text="Theme: &Light", kind="radio",
+            checked=true, handler=ViewLight)
+G.menu_item(name="mi_dark", owner="view", text="Theme: &Dark", kind="radio", handler=ViewDark)
+G.menu_item(name="mi_slate", owner="view", text="Theme: &Slate", kind="radio", handler=ViewSlate)
+G.submenu(name="view_panels", owner="view", text="Info Panels")
+G.menu_item(name="mi_panel_a", owner="view_panels", text="Panel A", kind="check",
+            checked=true, handler=PanelAToggled)
+G.menu_check("mi_panel_a", "view_panels", true)
+G.menu_enable("mi_panel_a", "view_panels", true)
+G.menu_item_text("mi_panel_a", "view_panels", "Panel &A visible")
+G.menu_item(name="mi_barinfo", owner="view", text="Menubar info", handler=BarInfo)
+G.menubar_attach("__default__", "Main")
+
+G.menu(name="dialog", owner="Main", label="&Dialogs")
+G.menu_item(name="mi_alert", owner="dialog", text="&Alert", handler=DlgAlert)
+G.menu_item(name="mi_confirm", owner="dialog", text="&Confirm (yes/no)", handler=DlgConfirm)
+G.menu_item(name="mi_ync", owner="dialog", text="&Yes / No / Cancel", handler=DlgYnc)
+G.menu_item(name="mi_input", owner="dialog", text="&Input dialog", handler=DlgInput)
+G.menu_item(name="mi_pwd", owner="dialog", text="&Password dialog", handler=DlgPwd)
+G.menu_item(name="mi_num", owner="dialog", text="&Number dialog", handler=DlgNum)
+G.menu_item(name="mi_choice", owner="dialog", text="&Choice dialog", handler=DlgChoice)
+G.menu_item(name="mi_multi", owner="dialog", text="&Multi-choice", handler=DlgMulti)
+G.menu_item(name="mi_sep4", owner="dialog", text="-", kind="separator")
+G.menu_item(name="mi_color", owner="dialog", text="&Color dialog", handler=DlgColor)
+G.menu_item(name="mi_font", owner="dialog", text="&Font dialog", handler=DlgFont)
+G.menu_item(name="mi_about", owner="dialog", text="&About", handler=DlgAbout)
+
+G.menu(name="help", owner="Main", label="&Help")
+G.menu_item(name="mi_help", owner="help", text="&Contents\tF1", handler=HelpContents)
+G.menu_item(name="mi_wizard", owner="help", text="Run &Wizard", handler=RunWizard)
+
+# Recent files submenu
+G.recent_files_init(name="recent", owner="Main", label="&Recent Files",
+                    max_items=8, on_open=RecentOpen)
+G.recent_files_add(path="yabgui.py", on_open=RecentOpen)
+
+# ---- Toolbar --------------------------------------------------------------
+G.toolbar(name="tb", owner="Main", style="flat")
+G.toolbar_button(name="tbi_new", owner="tb", text="New", bitmap_kind="new",
+                 tooltip="New file", handler=TbNew)
+G.toolbar_button(name="tbi_open", owner="tb", text="Open", bitmap_kind="open",
+                 tooltip="Open file", handler=TbOpen)
+G.toolbar_button(name="tbi_save", owner="tb", text="Save", bitmap_kind="save",
+                 tooltip="Save file", handler=TbSave)
+G.toolbar_separator(owner="tb")
+G.toolbar_button(name="tbi_find", owner="tb", text="Find", bitmap_kind="find",
+                 tooltip="Find / replace", handler=TbFind)
+G.toolbar_button(name="tbi_copy", owner="tb", text="Copy", bitmap_kind="copy",
+                 handler=TbCopy)
+G.toolbar_button(name="tbi_run", owner="tb", text="Run", bitmap_kind="execute",
+                 handler=TbRun)
+G.toolbar_separator(owner="tb")
+G.toolbar_choice(name="tbi_theme", owner="tb",
+                 choices=["Light", "Dark", "Slate", "Sepia"], on_select=TbThemePicked)
+G.toolbar_label(name="tbi_lbl", owner="tb", text="Ready")
+G.toolbar_realize("tb")
+
+# ---- Status bar -----------------------------------------------------------
+G.statusbar(owner="Main", fields=3, widths=[-2, 120, 120], text="Ready")
+
+# ---- Tabs -----------------------------------------------------------------
+G.tabview(name="tabs", owner="Main", proportion=1, expand=true, border=6)
+
+# === Tab 1: Form & validation ==============================================
+G.tabview_add(name="tab_form", owner="tabs", text="Form")
+G.panel_scrolled(name="form_scroll", owner="tab_form", proportion=1, expand=true)
+G.static_box(name="sb_form", owner="form_scroll", label="User Registration",
+             expand=true, border=8)
+G.box(name="form", owner="sb_form", orientation="vertical", expand=true)
+
+G.box(name="row_name", owner="form", orientation="horizontal", expand=true, padx=10, pady=6)
+G.label(name="lbl_name", owner="row_name", text_="Name", bold=true, align="center_v", border=4)
+G.textedit(name="txt_name", owner="row_name", placeholder="Your full name",
+           proportion=1, expand=true, on_change=FormTyping)
+G.box(name="row_email", owner="form", orientation="horizontal", expand=true, border=6)
+G.label(name="lbl_email", owner="row_email", text_="Email", bold=true, align="center_v", border=4)
+G.textedit(name="txt_email", owner="row_email", placeholder="you@example.com",
+           proportion=1, expand=true)
+G.box(name="row_phone", owner="form", orientation="horizontal", expand=true, border=6)
+G.label(name="lbl_phone", owner="row_phone", text_="Phone", bold=true, align="center_v", border=4)
+G.masked_input(name="txt_phone", owner="row_phone", mask="###-###-####",
+               placeholder="555-123-4567", proportion=1)
+G.box(name="row_role", owner="form", orientation="horizontal", expand=true, border=6)
+G.label(name="lbl_role", owner="row_role", text_="Role", bold=true, align="center_v", border=4)
+G.choice(name="cbo_role", owner="row_role",
+         choices=["Developer", "Designer", "Manager", "QA"], selection=0,
+         proportion=1, expand=true, on_select=RolePicked)
+G.box(name="row_country", owner="form", orientation="horizontal", expand=true, border=6)
+G.label(name="lbl_country", owner="row_country", text_="Country", bold=true, align="center_v", border=4)
+G.combobox(name="cbo_country", owner="row_country",
+           choices=["India", "USA", "UK", "Germany", "Japan"],
+           readonly=false, autocomplete=true, proportion=1)
+G.box(name="row_dob", owner="form", orientation="horizontal", expand=true, border=6)
+G.label(name="lbl_dob", owner="row_dob", text_="Date of birth", bold=true, align="center_v", border=4)
+G.datepicker(name="dp_dob", owner="row_dob", value="2000-01-01", proportion=1, border=4)
+G.box(name="row_time", owner="form", orientation="horizontal", expand=true, border=6)
+G.label(name="lbl_time", owner="row_time", text_="Preferred time", bold=true, align="center_v", border=4)
+G.timepicker(name="tp_pref", owner="row_time", value="09:30:00", proportion=1, border=4)
+G.box(name="row_bio", owner="form", orientation="horizontal", expand=true, border=6)
+G.label(name="lbl_bio", owner="row_bio", text_="Bio", bold=true, align="center_v", border=4)
+G.textedit(name="txt_bio", owner="row_bio", multiline=true,
+           placeholder="Tell us about you", proportion=1, expand=true, border=4)
+G.checkbox(name="chk_agree", owner="form", text="I agree to the terms", value=true)
+G.rating(name="rt_experience", owner="form", max_value=5, value=3, on_change=FormRating)
+G.stepper(name="st_steps", owner="form", steps=["Account", "Profile", "Verify", "Done"],
+          current=1, expand=true, border=6)
+G.box(name="btn_row", owner="form", orientation="horizontal", expand=true)
+G.button("btn_validate", "btn_row", "Validate", FormValidateClick,
+         0, false, 0, NULL, true, "", NULL, true, padx=16, pady=8)
+G.button(name="btn_submit", owner="btn_row", text="Submit", on_click=FormSubmit)
+
+# === Tab 2: Data + tree + folder ===========================================
+G.tabview_add(name="tab_data", owner="tabs", text="Data")
+G.splitter(name="sp_data", owner="tab_data", proportion=1, expand=true, min_pane=160)
+G.splitter_add(name="sp_tree", owner="sp_data", orientation="vertical")
+G.splitter_add(name="sp_right", owner="sp_data", orientation="vertical")
+G.splitter_split(name="sp_data", sash_position=280)
+
+G.panel(name="tree_panel", owner="sp_tree", proportion=1, expand=true)
+G.heading(name="tree_h", owner="tree_panel", text="Explorer", level=3, border=4)
+G.treebox(name="tree", owner="tree_panel", hide_root=true,
+          on_select=TreePicked, on_right_click=TreePopup)
+G.tree_add("tree", owner="", item_name="node_docs", text="Documents")
+G.tree_add("tree", owner="node_docs", item_name="node_docs_r", text="report.md")
+G.tree_add("tree", owner="node_docs", item_name="node_docs_n", text="notes.txt")
+G.tree_add("tree", owner="", item_name="node_img", text="Images")
+G.tree_add("tree", owner="node_img", item_name="node_img_p", text="photo.png")
+G.tree_add("tree", owner="", item_name="node_code", text="Code")
+G.tree_add("tree", owner="node_code", item_name="node_code_y", text="yabgui.py")
+
+G.context_menu(name="tree_ctx")
+G.context_menu_item(name="ctx_open", owner="tree_ctx", text="Open", handler=CtxOpen)
+G.context_menu_item(name="ctx_rename", owner="tree_ctx", text="Rename", handler=CtxRename)
+G.context_menu_item(name="ctx_del", owner="tree_ctx", text="Delete", kind="normal",
+                    handler=CtxDelete)
+G.bind_context_menu(name="tree_ctx", owner="tree")
+
+G.panel(name="dt_panel", owner="sp_right", proportion=1, expand=true)
+G.box(name="dt_tools", owner="dt_panel", orientation="horizontal", expand=true, border=4)
+G.text(name="dt_lbl", owner="dt_tools", text="Filter:", border=4)
+G.searchbox(name="dt_search", owner="dt_tools", placeholder="Type to filter...",
+            on_change=DtSearch, expand=true, border=4)
+G.button(name="dt_clear", owner="dt_tools", text="Clear", on_click=DtClear)
+G.data_table(name="dt", owner="dt_panel",
+             columns=["ID", "Name", "Email", "Score"],
+             rows=DataRows(), on_select=DtPicked, on_dclick=DtActivated)
+G.listctrl_autosize(name="dt")
+
+# === Tab 2b: Grid + Spreadsheet ============================================
+G.tabview_add(name="tab_sheets", owner="tabs", text="Sheets")
+G.splitter(name="sp_sheets", owner="tab_sheets", proportion=1, expand=true, min_pane=200)
+G.splitter_add(name="sh_left", owner="sp_sheets", orientation="vertical")
+G.splitter_add(name="sh_right", owner="sp_sheets", orientation="vertical")
+G.splitter_split(name="sp_sheets", sash_position=560)
+
+G.heading(name="sh_h1", owner="sh_left", text="Data grid (grid_ctrl)", level=3, border=4)
+G.grid_ctrl(name="sh_grid", owner="sh_left", rows=8, cols=5,
+            col_labels=["Item", "Qty", "Price", "Total", "Notes"],
+            on_cell_changed=GridChanged, proportion=1, expand=true, border=4)
+G.grid_ctrl_set_data("sh_grid", [["Widget", "3", "19.99", "59.97", "beta"],
+                                 ["Gadget", "10", "4.50", "45.00", ""],
+                                 ["Thing", "1", "129.00", "129.00", "clearance"]])
+G.grid_ctrl_autosize("sh_grid")
+
+G.heading(name="sh_h2", owner="sh_right", text="Spreadsheet (formulas)", level=3, border=4)
+G.box(name="sheet_tools", owner="sh_right", orientation="horizontal", expand=true, border=4)
+G.button(name="sheet_totals", owner="sheet_tools", text="Add totals", on_click=AddTotals)
+G.button(name="sheet_csv", owner="sheet_tools", text="Save CSV", on_click=SaveSheetCsv)
+G.text(name="sheet_info", owner="sheet_tools",
+       text="Type =SUM(A1:A5), =AVG(A1:A5), =A1*B1 ...", border=6)
+G.spreadsheet(name="sheet", owner="sh_right", rows=10, cols=6,
+              proportion=1, expand=true, border=4, on_cell_changed=SheetChanged)
+FOR I = 1, 5 DO
+    G.sheet_set("sheet", "A" + STRING(I), STRING(I * 10))
+END FOR
+G.sheet_set("sheet", "B1", "=A1*2")
+G.sheet_set("sheet", "B2", "=SUM(A1:A5)")
+G.sheet_set("sheet", "B3", "=AVG(A1:A5)")
+G.sheet_set("sheet", "B4", "=MIN(A1:A5)")
+G.sheet_set("sheet", "B5", "=MAX(A1:A5)")
+
+# === Tab 3: Markdown editor ================================================
+G.tabview_add(name="tab_md", owner="tabs", text="Markdown")
+G.box(name="md_tools", owner="tab_md", orientation="horizontal", expand=true, border=4)
+G.button(name="md_export", owner="md_tools", text="Export HTML", on_click=ExportMd)
+G.markdown_editor(name="md_editor", owner="tab_md", value=DEMO_MD, preview=true,
+                  on_change=MdChanged)
+
+# === Tab 4: HTML viewer ====================================================
+G.tabview_add(name="tab_html", owner="tabs", text="HTML")
+G.box(name="html_tools", owner="tab_html", orientation="horizontal", expand=true, border=4)
+G.button(name="html_back", owner="html_tools", text="< Back", on_click=HtmlBack)
+G.button(name="html_fwd", owner="html_tools", text="Forward >", on_click=HtmlFwd)
+G.button(name="html_find", owner="html_tools", text="Find", on_click=HtmlFind)
+G.button(name="html_set", owner="html_tools", text="Load sample", on_click=HtmlLoadSample)
+G.separator(name="html_sep", owner="tab_html", expand=true)
+G.htmlview(name="html_text", owner="tab_html", html=DEMO_HTML, on_link=HtmlLink,
+           proportion=1, expand=true)
+
+# === Tab 4b: Docs ==========================================================
+G.tabview_add(name="tab_docs", owner="tabs", text="Docs")
+G.panel_scrolled(name="docs_scroll", owner="tab_docs", proportion=1, expand=true, border=8)
+G.heading(name="docs_h", owner="docs_scroll", text="Rich text, code editor, viewers", level=2)
+G.text(name="docs_lbl_rt", owner="docs_scroll", text="Rich text", bold=true, border=4)
+G.richtext(name="rt", owner="docs_scroll", value="Rich text control.\nFormatting: ",
+           proportion=1, expand=true, border=4)
+G.richtext_append("rt", "bold", bold=true)
+G.richtext_append("rt", ", ")
+G.richtext_append("rt", "italic", italic=true)
+G.richtext_append("rt", ", ")
+G.richtext_append("rt", "and coloured", color="#2563eb")
+G.richtext_append("rt", " text.\n")
+G.text(name="docs_lbl_ed", owner="docs_scroll", text="Code editor (Scintilla)",
+       bold=true, border=4)
+G.editor(name="ed", owner="docs_scroll", value="def hello():\n    return 'world'\n\n\n",
+         language="python", theme="light", proportion=1, expand=true, border=4)
+G.text(name="docs_lbl_md", owner="docs_scroll", text="Markdown viewer (read-only)",
+       bold=true, border=4)
+G.markdown_viewer(name="md_view", owner="docs_scroll",
+                  text="# Read-only\n\nRendered **markdown**, no editor.\n\n- item one\n- item two\n",
+                  proportion=1, expand=true, border=4)
+IF G._HAS_WEBVIEW THEN
+    TRY
+        G.text(name="docs_lbl_wv", owner="docs_scroll", text="WebView (modern engine)",
+               bold=true, border=4)
+        G.webview(name="wv", owner="docs_scroll",
+                  html="<h3>WebView</h3><p>Modern Chromium/WebKit engine.</p>",
+                  proportion=1, expand=true, border=4)
+    CATCH WvErr
+        PRINT("webview unavailable: " + STRING(WvErr))
+    END TRY
+END IF
+
+# === Tab 4c: Media =========================================================
+G.tabview_add(name="tab_media", owner="tabs", text="Media")
+G.panel_scrolled(name="media_scroll", owner="tab_media", proportion=1, expand=true, border=8)
+G.banner(name="mb_banner", owner="media_scroll", title="Media & Graphics",
+         subtitle="Canvas drawing, images, property grid", expand=true, border=6)
+G.box(name="media_row", owner="media_scroll", orientation="horizontal", expand=true, border=4)
+G.canvas(name="cv", owner="media_row", width=280, height=190, bg="#0f172a",
+         fixed=true, border=6)
+G.canvas_clear("cv", "#0f172a")
+G.canvas_circle("cv", 70, 95, 45, color="#38bdf8", fill=true)
+G.canvas_rect("cv", 140, 50, 110, 70, color="#22c55e", fill=true)
+G.canvas_line("cv", 10, 10, 270, 180, color="#f59e0b", width=3)
+G.canvas_text("cv", 16, 168, "canvas demo", color="#ffffff")
+G.image(name="img_small", owner="media_row", path=Assets.get("photo", ""),
+        border=6, scale=0.6)
+G.text(name="media_lbl_imgv", owner="media_scroll", text="Image viewer (wheel = zoom)",
+       bold=true, border=4)
+G.image_viewer(name="imgv", owner="media_scroll", path=Assets.get("photo", ""),
+               proportion=1, expand=true, border=6)
+G.text(name="media_lbl_anim", owner="media_scroll",
+       text="Animated image (static for non-GIF files)", bold=true, border=4)
+G.animated_image(name="anim", owner="media_scroll", path=Assets.get("photo", ""),
+                 play=false, border=6)
+IF G._HAS_PROPGRID THEN
+    G.text(name="media_lbl_pg", owner="media_scroll", text="Property grid",
+           bold=true, border=4)
+    G.property_grid(name="pg", owner="media_scroll", proportion=0, expand=true, border=6)
+    G.property_grid_add("pg", "Name", "yabgui", category="App")
+    G.property_grid_add("pg", "Version", "1.0", category="App")
+    G.property_grid_add("pg", "Dark mode", false, category="Appearance", kind="bool")
+END IF
+
+# === Tab 5: Widgets showcase ===============================================
+G.tabview_add(name="tab_widgets", owner="tabs", text="Widgets")
+G.panel_scrolled(name="wscroll", owner="tab_widgets", proportion=1, expand=true, border=8)
+G.heading(name="ws_h", owner="wscroll", text="Widget Gallery", level=2)
+G.static_box(name="sb_pickers", owner="wscroll", label="Pickers", expand=true, border=4)
+G.box(name="pk_form", owner="sb_pickers", orientation="vertical", expand=true)
+G.text(name="pk_lbl_date", owner="pk_form", text="Date", bold=true, border=4)
+G.datepicker(name="pk_date", owner="pk_form", value="2026-12-01", border=4)
+G.text(name="pk_lbl_time", owner="pk_form", text="Time", bold=true, border=4)
+G.timepicker(name="pk_time", owner="pk_form", value="14:30:00", border=4)
+G.text(name="pk_lbl_cal", owner="pk_form", text="Calendar", bold=true, border=4)
+G.calendar(name="pk_cal", owner="pk_form", value="2026-12-01", border=4)
+G.text(name="pk_lbl_color", owner="pk_form", text="Color", bold=true, border=4)
+G.colorpicker(name="pk_color", owner="pk_form", value="#2563eb", border=4)
+G.text(name="pk_lbl_font", owner="pk_form", text="Font", bold=true, border=4)
+G.fontpicker(name="pk_font", owner="pk_form", border=4)
+G.text(name="pk_lbl_file", owner="pk_form", text="File", bold=true, border=4)
+G.filepicker(name="pk_file", owner="pk_form", kind="open", border=4)
+
+G.static_box(name="sb_indicators", owner="wscroll", label="Indicators", expand=true, border=4)
+G.panel(name="ind_panel", owner="sb_indicators", orientation="horizontal", expand=true, border=6)
+G.slider(name="ind_slider", owner="ind_panel", min_val=0, max_val=100, value=42,
+         expand=true, border=6, on_change=IndSlid)
+G.gauge(name="ind_gauge", owner="ind_panel", max_val=100, value=42, expand=true, border=6)
+G.activity_spinner(name="ind_spin", owner="ind_panel", border=6)
+G.activity_start("ind_spin")
+G.button(name="ind_spin_toggle", owner="ind_panel", text="Stop spinner",
+         on_click=SpinnerToggle)
+
+G.static_box(name="sb_misc", owner="wscroll", label="Misc", expand=true, border=4)
+G.panel(name="misc_panel", owner="sb_misc", orientation="vertical", expand=true, border=6)
+G.status_light(name="led_ok", owner="misc_panel", on=true, label="Connected",
+               on_color="#22c55e")
+G.badge(name="badge_new", owner="misc_panel", text="NEW", bg="#ef4444")
+G.toggle_switch(name="sw_dark", owner="misc_panel", value=false, on_change=ThemeSwitched)
+G.hyperlink(name="hl_link", owner="misc_panel", label="Open GitHub",
+            url="https://github.com")
+G.folderview(name="fv", owner="misc_panel", path=OS.path.expanduser("~"),
+             proportion=1, expand=true, on_select=FvPicked)
+G.button(name="btn_worker", owner="misc_panel", text="Run worker (2s)", border=6,
+         on_click=RunWorkerBtn)
+G.button(name="btn_busy", owner="misc_panel", text="Busy cursor (1s)", border=6,
+         on_click=BusyBtn)
+G.button(name="btn_toast", owner="misc_panel", text="Show toast", border=6,
+         on_click=ToastBtn)
+G.button(name="btn_yes_no_cancel", owner="misc_panel", text="Yes / No / Cancel", border=6,
+         on_click=YncBtn)
+G.button(name="btn_child", owner="misc_panel", text="Open child window", border=6,
+         on_click=ChildWinBtn)
+
+G.static_box(name="sb_layouts", owner="wscroll", label="Layouts", expand=true, border=4)
+G.panel(name="lay_panel", owner="sb_layouts", orientation="vertical", expand=true, border=6)
+G.text(name="lay_lbl_grid", owner="lay_panel",
+       text="grid_layout / flex_grid / gridbag / wrap_layout", bold=true, border=4)
+G.grid_layout(name="lay_grid", owner="lay_panel", rows=2, cols=2, hgap=4, vgap=4,
+              expand=true, border=4)
+G.button(name="lay_g1", owner="lay_grid", text="1,1")
+G.button(name="lay_g2", owner="lay_grid", text="1,2")
+G.button(name="lay_g3", owner="lay_grid", text="2,1")
+G.button(name="lay_g4", owner="lay_grid", text="2,2")
+G.flex_grid(name="lay_flex", owner="lay_panel", rows=1, cols=2, growable=[1],
+            expand=true, border=4)
+G.text(name="lay_f1", owner="lay_flex", text="fixed column", border=4)
+G.text(name="lay_f2", owner="lay_flex", text="growable column", border=4)
+G.gridbag(name="lay_bag", owner="lay_panel", expand=true, border=4)
+LayB1 = G.button(name="lay_b1", owner="lay_bag", text="0,0")
+LayB2 = G.button(name="lay_b2", owner="lay_bag", text="0,1 span 2")
+G.gridbag_add("lay_bag", LayB1, 0, 0)
+G.gridbag_add("lay_bag", LayB2, 0, 1, colspan=2)
+G.wrap_layout(name="lay_wrap", owner="lay_panel", expand=true, border=4)
+FOR I = 1, 6 DO
+    G.badge(name="lay_w" + STRING(I), owner="lay_wrap", text="tag " + STRING(I))
+END FOR
+G.spacer(name="lay_sp", owner="lay_panel", size=8)
+G.collapsible(name="lay_col", owner="lay_panel", label="Collapsible details",
+              expanded=false, expand=true, border=4)
+G.text(name="lay_col_t", owner="lay_col", text="Hidden until expanded", border=6)
+G.accordion(name="lay_acc", owner="lay_panel", expand=true, border=4)
+Acc1 = G.accordion_add("lay_acc", "Account")
+G.text(name="lay_acc1_t", owner=Acc1, text="Account settings here", border=6)
+Acc2 = G.accordion_add("lay_acc", "Billing", expanded=false)
+G.text(name="lay_acc2_t", owner=Acc2, text="Billing settings here", border=6)
+G.listbook(name="lay_lb", owner="lay_panel", proportion=0, expand=true, border=4)
+Lb1 = G.listbook_add(name="lay_lb_p1", owner="lay_lb", text="Page one")
+G.text(name="lay_lb_t1", owner=Lb1, text="Listbook page 1", border=8)
+Lb2 = G.listbook_add(name="lay_lb_p2", owner="lay_lb", text="Page two")
+G.text(name="lay_lb_t2", owner=Lb2, text="Listbook page 2", border=8)
+G.choicebook(name="lay_cb", owner="lay_panel", proportion=0, expand=true, border=4)
+Cb1 = G.choicebook_add(name="lay_cb_p1", owner="lay_cb", text="Choice A")
+G.text(name="lay_cb_t1", owner=Cb1, text="Choicebook page A", border=8)
+Cb2 = G.choicebook_add(name="lay_cb_p2", owner="lay_cb", text="Choice B")
+G.text(name="lay_cb_t2", owner=Cb2, text="Choicebook page B", border=8)
+
+G.static_box(name="sb_controls", owner="wscroll", label="Controls", expand=true, border=4)
+G.panel(name="ctl_panel", owner="sb_controls", orientation="vertical", expand=true, border=6)
+G.box(name="ctl_row1", owner="ctl_panel", orientation="horizontal", expand=true, border=4)
+G.toggle_button(name="ctl_toggle", owner="ctl_row1", text="Pin", value=false,
+                on_toggle=CtlToggled)
+G.bitmap_button(name="ctl_bmp", owner="ctl_row1", art="information",
+                tooltip="Bitmap button (stock art)", on_click=CtlBmpClick)
+G.spin_double(name="ctl_spind", owner="ctl_row1", min_val=0.0, max_val=10.0,
+              value=1.5, inc=0.25, border=4)
+G.radio_group("ctl_radio", "ctl_row1", ["Small", "Medium", "Large"],
+              1, "horizontal", border=4)
+G.box(name="ctl_row2", owner="ctl_panel", orientation="horizontal", expand=true, border=4)
+G.listbox(name="ctl_lb", owner="ctl_row2", items=["one", "two", "three"], border=4,
+          on_select=CtlListPicked)
+G.check_listbox(name="ctl_clb", owner="ctl_row2", items=["salt", "pepper", "oregano"],
+                border=4, on_change=CtlCheckChanged)
+G.box(name="ctl_row3", owner="ctl_panel", orientation="horizontal", expand=true, border=4)
+G.listctrl(name="ctl_lc", owner="ctl_row3", columns=["File", "Size"],
+           proportion=1, expand=true, border=4, on_select=CtlListPicked2)
+G.listctrl_add("ctl_lc", ["a.txt", "12 KB"])
+G.listctrl_add("ctl_lc", ["b.log", "3 KB"])
+G.treeview_checkable(name="ctl_tree", owner="ctl_row3", proportion=1, expand=true,
+                     border=4, on_check=CtlTreeChecked)
+G.tree_add("ctl_tree", owner="", item_name="ctl_tree_i1", text="task A")
+G.tree_add("ctl_tree", owner="", item_name="ctl_tree_i2", text="task B")
+G.tree_set_checked("ctl_tree", "ctl_tree_i1", true)
+G.box(name="ctl_row4", owner="ctl_panel", orientation="horizontal", expand=true, border=4)
+IF G._HAS_DATAVIEW THEN
+    G.treelist(name="ctl_tl", owner="ctl_row4", columns=["Name", "Kind"],
+               proportion=1, expand=true, border=4)
+    G.treelist_add("ctl_tl", item_name="ctl_tl_r", text="root")
+    G.treelist_add("ctl_tl", parent_item="ctl_tl_r", text="child.txt")
+END IF
+G.dirpicker(name="ctl_dir", owner="ctl_row4", border=4)
+G.box(name="ctl_row5", owner="ctl_panel", orientation="horizontal", expand=true, border=4)
+G.datetime_picker(name="ctl_dt", owner="ctl_row5", border=4)
+G.date_range_picker(name="ctl_range", owner="ctl_row5", border=4)
+
+# ---- Lifecycle / geometry persistence --------------------------------------
+G.on_close(SaveAll)
+
+# ---- Keyboard shortcuts ----------------------------------------------------
+G.shortcut("Main", "Ctrl+H", ToggleTheme)
+G.shortcut("Main", "F11", ToggleFullscreen)
+
+G.statusbar_set("Main", "Ready - explore the menus and tabs", 0)
+G.run()

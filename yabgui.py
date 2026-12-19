@@ -152,6 +152,7 @@ class _Engine:
         self.find_data: Dict[str, wx.FindReplaceData] = {}
         self.tray_icons: Dict[str, wx.adv.TaskBarIcon] = {}
         self.drop_targets: Dict[str, wx.FileDropTarget] = {}
+        self.images: Dict[str, Any] = {}
         self.html_history: Dict[str, List[str]] = {}
         self.html_history_pos: Dict[str, int] = {}
         self.theme: str = "light"
@@ -458,6 +459,16 @@ def _layout_parent(sizer: wx.Sizer, widget: Any) -> None:
             _parent.Layout()
         else:
             widget.Layout()
+    except Exception:
+        pass
+    try:
+        _top = _top_level_of(widget) if hasattr(widget, "GetParent") else None
+        if _top is None:
+            _parent = sizer.GetContainingWindow()
+            if _parent is not None:
+                _top = _top_level_of(_parent)
+        if _top is not None and getattr(_top, "_yab_autofit", False):
+            wx.CallAfter(_autofit_tracked, _top)
     except Exception:
         pass
 
@@ -1021,6 +1032,9 @@ def on_idle(fn: Callable[[], None]) -> None:
 def run() -> None:
     """Start the main loop. Fires on_start hooks and forces layout."""
     app = _engine.ensure_app()
+    for fr in list(_engine.frames.values()):
+        if getattr(fr, "_yab_autofit", False):
+            _autofit_tracked(fr)
     refresh()
     for fn in list(_engine.on_start):
         try:
@@ -1073,6 +1087,82 @@ def app_name() -> str:
 # Windows
 # ==============================================================================
 
+def _top_level_of(win):
+    """Walk up from a window to its top-level frame (or None)."""
+    top = win
+    try:
+        while top is not None and not top.IsTopLevel():
+            top = top.GetParent()
+    except Exception:
+        return None
+    return top
+
+
+def _autofit_frame(fr, grow_only: bool = True) -> bool:
+    """Size a frame so its content fits (grow-only by default: a window
+    already large enough is left alone; grow_only=False fits it exactly,
+    growing or shrinking)."""
+    if fr is None:
+        return False
+    panel = None
+    for n, f in _engine.frames.items():
+        if f is fr:
+            panel = _engine.views.get(n)
+            break
+    sizer = None
+    if panel is not None and hasattr(panel, "GetSizer"):
+        sizer = panel.GetSizer()
+    if sizer is None:
+        sizer = fr.GetSizer()
+    if sizer is None:
+        return False
+    try:
+        needed = fr.ClientToWindowSize(sizer.GetMinSize())
+    except Exception:
+        return False
+    cur = fr.GetSize()
+    if needed.x <= 0 or needed.y <= 0:
+        return False
+    if grow_only and cur.x >= needed.x and cur.y >= needed.y:
+        return False
+    fr.SetSize(needed)
+    try:
+        fr._yab_autofit_size = (needed.x, needed.y)
+    except Exception:
+        pass
+    return True
+
+
+def _autofit_tracked(fr) -> bool:
+    """Automatic refit for autofit=true frames: fit the window to its
+    content both ways (grow when too small, shrink when the content
+    shrinks), but respect a manual enlargement past the last autofit
+    size (grow-only in that case)."""
+    if fr is None:
+        return False
+    try:
+        last = getattr(fr, "_yab_autofit_size", None)
+        cur = fr.GetSize()
+        if last is not None and (cur.x > last[0] or cur.y > last[1]):
+            return _autofit_frame(fr, True)
+        return _autofit_frame(fr, False)
+    except Exception:
+        return _autofit_frame(fr, True)
+
+
+def window_autofit(name: str, grow_only: bool = False) -> bool:
+    """Autofit a window to the size of its GUI elements. By default the
+    window is resized to fit its content exactly (grown when too small and
+    shrunk when too large); pass grow_only=true to only enlarge it, never
+    shrink. Frames created with window_open(..., autofit=true) fit
+    themselves automatically whenever their content changes, and a manual
+    enlargement by the user is respected (only grown afterwards)."""
+    fr = _engine.frames.get(name)
+    if fr is None:
+        return False
+    return _autofit_frame(fr, grow_only)
+
+
 def window_open(name: str, title: str = "", size: Tuple[int, int] = (800, 600),
                 pos: Optional[Tuple[int, int]] = None,
                 orientation: str = "vertical",
@@ -1083,6 +1173,7 @@ def window_open(name: str, title: str = "", size: Tuple[int, int] = (800, 600),
                 on_close_handler: Optional[Callable] = None,
                 always_on_top: bool = False,
                 no_taskbar: bool = False,
+                autofit: bool = False,
                 style: Optional[int] = None) -> str:
     """Create a top-level window with a vertical (default) or horizontal root sizer."""
     _engine.ensure_app()
@@ -1110,6 +1201,7 @@ def window_open(name: str, title: str = "", size: Tuple[int, int] = (800, 600),
     direction = wx.VERTICAL if orientation.lower() == "vertical" else wx.HORIZONTAL
     _create_view(panel, name, wx.BoxSizer(direction))
     _engine.frames[name] = frame
+    frame._yab_autofit = bool(autofit)
     if center:
         frame.Centre()
     if on_close_handler is not None:
@@ -1126,7 +1218,8 @@ def window_open(name: str, title: str = "", size: Tuple[int, int] = (800, 600),
 def child_window(name: str, owner: str, title: str = "",
                  size: Tuple[int, int] = (400, 300),
                  orientation: str = "vertical",
-                 center: bool = True) -> str:
+                 center: bool = True,
+                 autofit: bool = False) -> str:
     """Create a child frame tied to an owner window (closes with parent)."""
     parent = _engine.frames.get(owner)
     if parent is None:
@@ -1137,6 +1230,7 @@ def child_window(name: str, owner: str, title: str = "",
     direction = wx.VERTICAL if orientation.lower() == "vertical" else wx.HORIZONTAL
     _create_view(panel, name, wx.BoxSizer(direction))
     _engine.frames[name] = frame
+    frame._yab_autofit = bool(autofit)
     if center:
         frame.Centre()
     frame.Show()
@@ -1626,6 +1720,18 @@ def tabview_current(name: str) -> int:
 def tabview_text(name: str, index: int) -> str:
     nb = _engine.widgets.get(name)
     return nb.GetPageText(index) if isinstance(nb, wx.Notebook) else ""
+
+
+def tabview_set_text(name: str, index: int, text: str) -> bool:
+    """Rename the tab at `index` (e.g. to show a modified marker)."""
+    nb = _engine.widgets.get(name)
+    if isinstance(nb, wx.Notebook) and 0 <= index < nb.GetPageCount():
+        try:
+            nb.SetPageText(int(index), str(text))
+            return True
+        except Exception:
+            return False
+    return False
 
 
 def listbook(name: str, owner: str = "", proportion: int = 1,
@@ -2872,6 +2978,7 @@ def masked_input(name: str, owner: str, mask: str = "",
     parent = _engine.views.get(owner)
     if not parent:
         return None
+    before = set(parent.GetChildren())
     try:
         import wx.lib.masked as _masked
         w = _masked.Ctrl(parent, -1, value=value, mask=mask or "",
@@ -2882,6 +2989,15 @@ def masked_input(name: str, owner: str, mask: str = "",
             except Exception:
                 pass
     except Exception:
+        # masked.Ctrl builds its control inside `parent` before validating the
+        # mask; on a bad mask it raises and leaves that half-built, empty
+        # textbox behind (visibly an extra textbox on the line). Destroy it.
+        for orphan in list(parent.GetChildren()):
+            if orphan not in before:
+                try:
+                    orphan.Destroy()
+                except Exception:
+                    pass
         w = wx.TextCtrl(parent, value=value)
         if placeholder:
             try:
@@ -3664,6 +3780,8 @@ def treelist_add(name: str, parent_item: str = "", item_name: str = "",
         return None
     if parent_item:
         parent_id = _engine.widgets.get(parent_item)
+        if parent_id is None and hasattr(parent_item, "IsOk"):
+            parent_id = parent_item  # an item object was passed directly
     else:
         # No parent given: append under the tree's root item if it exists.
         parent_id = w.GetRootItem() if hasattr(w, "GetRootItem") else None
@@ -4507,6 +4625,240 @@ def grid_ctrl_from_csv(name: str, path: str, has_header: bool = False) -> int:
     return loaded
 
 
+# ---- Spreadsheet (formula grid) ---------------------------------------------
+
+def _col_letters(i: int) -> str:
+    """0 -> 'A', 25 -> 'Z', 26 -> 'AA', ..."""
+    s = ""
+    i += 1
+    while i > 0:
+        i, r = divmod(i - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def _letters_col(s: str) -> int:
+    """'A' -> 0, 'Z' -> 25, 'AA' -> 26, ..."""
+    n = 0
+    for ch in s.upper():
+        n = n * 26 + (ord(ch) - 64)
+    return n - 1
+
+
+def _parse_ref(ref) -> Tuple[int, int]:
+    """'B3' -> (2, 1) (zero-based row, col); (row, col) passes through."""
+    if isinstance(ref, (tuple, list)):
+        return int(ref[0]), int(ref[1])
+    m = re.fullmatch(r"([A-Za-z]+)([0-9]+)", str(ref).strip())
+    if not m:
+        raise ValueError(f"bad cell ref: {ref!r}")
+    return int(m.group(2)) - 1, _letters_col(m.group(1))
+
+
+def _sheet_raw_of(name: str) -> Dict[Tuple[int, int], str]:
+    return _engine.widgets.setdefault(name + ".__raw", {})
+
+
+def _sheet_display(name: str, ref) -> str:
+    r, c = _parse_ref(ref)
+    raw = _sheet_raw_of(name).get((r, c), "")
+    if isinstance(raw, str) and raw.startswith("="):
+        return _sheet_eval_formula(name, raw[1:])
+    return str(raw)
+
+
+def _sheet_num(name: str, ref) -> float:
+    try:
+        return float(str(_sheet_display(name, ref)).replace(",", ""))
+    except (ValueError, TypeError):
+        return 0.0
+
+
+def _sheet_agg(fn: str, vals: List[float]) -> float:
+    fn = fn.upper()
+    if fn == "SUM":
+        return sum(vals)
+    if fn in ("AVG", "AVERAGE"):
+        return (sum(vals) / len(vals)) if vals else 0.0
+    if fn == "MIN":
+        return min(vals) if vals else 0.0
+    if fn == "MAX":
+        return max(vals) if vals else 0.0
+    return 0.0
+
+
+_SHEET_FUNC_RE = re.compile(
+    r"(SUM|AVG|AVERAGE|MIN|MAX|COUNT)\s*\(\s*([A-Za-z]+[0-9]+)"
+    r"\s*:\s*([A-Za-z]+[0-9]+)\s*\)", re.IGNORECASE)
+
+
+def _sheet_eval_formula(name: str, expr: str) -> str:
+    depth_key = name + ".__depth"
+    depth = _engine.widgets.get(depth_key, 0)
+    if depth > 20:
+        return "#CYC"
+    _engine.widgets[depth_key] = depth + 1
+    try:
+        e = str(expr)
+
+        def range_cells(a: str, b: str):
+            r1, c1 = _parse_ref(a)
+            r2, c2 = _parse_ref(b)
+            return [(r, c) for r in range(min(r1, r2), max(r1, r2) + 1)
+                           for c in range(min(c1, c2), max(c1, c2) + 1)]
+
+        prev = None
+        while prev != e:
+            prev = e
+
+            def repl_func(m):
+                rcs = range_cells(m.group(2), m.group(3))
+                if m.group(1).upper() == "COUNT":
+                    n = sum(1 for rc in rcs
+                            if str(_sheet_display(name, rc)).strip() != "")
+                    return repr(float(n))
+                return repr(_sheet_agg(m.group(1),
+                                       [_sheet_num(name, rc) for rc in rcs]))
+
+            e = _SHEET_FUNC_RE.sub(repl_func, e)
+
+        e = re.sub(r"([A-Za-z]+[0-9]+)",
+                   lambda m: repr(_sheet_num(name, m.group(1))), e)
+        if not re.fullmatch(r"[-+*/().,0-9eE\s]*", e):
+            return "#ERR"
+        try:
+            val = eval(e, {"__builtins__": {}}, {})
+        except ZeroDivisionError:
+            return "#DIV/0"
+        except Exception:
+            return "#ERR"
+        if isinstance(val, float) and val.is_integer():
+            val = int(val)
+        return str(val)
+    finally:
+        _engine.widgets[depth_key] = depth
+
+
+def _sheet_refresh(name: str) -> None:
+    w = _grid_of(name)
+    if w is None:
+        return
+    guard = _engine.widgets.setdefault(name + ".__guard", {"editing": False})
+    guard["editing"] = True
+    try:
+        raw = _sheet_raw_of(name)
+        for (r, c) in list(raw.keys()):
+            if 0 <= r < w.GetNumberRows() and 0 <= c < w.GetNumberCols():
+                w.SetCellValue(r, c, _sheet_display(name, (r, c)))
+    finally:
+        guard["editing"] = False
+
+
+def spreadsheet(name: str, owner: str = "", rows: int = 12, cols: int = 8,
+                on_cell_changed=None, on_select_cell=None,
+                editable: bool = True, grid_lines: bool = True,
+                proportion: int = 1, expand: bool = True, border: int = 0,
+                align: Optional[str] = None, fixed: bool = False,
+                padx=None, pady=None) -> Optional[wx.grid.Grid]:
+    """Excel-style spreadsheet on a wx.grid.Grid.
+
+    Column labels A, B, C, ...; rows 1, 2, 3, ... Cells holding a string that
+    starts with '=' are formulas: cell refs (A1), ranges and SUM/AVG/AVERAGE/
+    MIN/MAX/COUNT(range), and +-*/() arithmetic (=SUM(A1:A5)*2+B1). Edited and
+    programmatic cells recompute all dependent formulas.
+
+    Address cells A1-style via sheet_set/sheet_get/sheet_raw; every grid_ctrl_*
+    helper and grid event name also works on it.
+    """
+    w = grid_ctrl(name, owner, rows=rows, cols=cols, proportion=proportion,
+                  expand=expand, border=border, align=align, fixed=fixed,
+                  col_labels=[_col_letters(i) for i in range(cols)],
+                  editable=editable, grid_lines=grid_lines,
+                  padx=padx, pady=pady)
+    if w is None:
+        return None
+    for i in range(w.GetNumberRows()):
+        w.SetRowLabelValue(i, str(i + 1))
+    _engine.widgets[name + ".__raw"] = {}
+    _engine.widgets[name + ".__guard"] = {"editing": False}
+
+    def _on_edit(evt):
+        guard = _engine.widgets.get(name + ".__guard") or {}
+        if guard.get("editing"):
+            evt.Skip()
+            return
+        r, c = evt.GetRow(), evt.GetCol()
+        _sheet_raw_of(name)[(r, c)] = w.GetCellValue(r, c)
+        _sheet_refresh(name)
+        user_cb = _engine.widgets.get(name + ".__user_changed")
+        if user_cb:
+            _safe_callback(user_cb, evt)
+        evt.Skip()
+
+    def _on_sel(evt):
+        if on_select_cell:
+            _safe_callback(on_select_cell, evt)
+        evt.Skip()
+
+    w.Bind(wx.grid.EVT_GRID_CELL_CHANGED, _on_edit)
+    w.Bind(wx.grid.EVT_GRID_SELECT_CELL, _on_sel)
+    if on_cell_changed:
+        _engine.widgets[name + ".__user_changed"] = on_cell_changed
+    return w
+
+
+def sheet_set(name: str, ref, value) -> bool:
+    """Put a literal or '=formula' into a cell, e.g. sheet_set(s, 'B2', '=SUM(A1:A5)'."""
+    w = _grid_of(name)
+    if w is None:
+        return False
+    try:
+        r, c = _parse_ref(ref)
+    except ValueError:
+        return False
+    rows, cols = w.GetNumberRows(), w.GetNumberCols()
+    if not (0 <= r < rows and 0 <= c < cols):
+        return False
+    _sheet_raw_of(name)[(r, c)] = str(value)
+    _sheet_refresh(name)
+    return True
+
+
+def sheet_get(name: str, ref) -> Optional[str]:
+    """Evaluated (displayed) value of a cell."""
+    w = _grid_of(name)
+    if w is None:
+        return None
+    try:
+        r, c = _parse_ref(ref)
+    except ValueError:
+        return None
+    if not (0 <= r < w.GetNumberRows() and 0 <= c < w.GetNumberCols()):
+        return None
+    return _sheet_display(name, (r, c))
+
+
+def sheet_raw(name: str, ref) -> Optional[str]:
+    """Raw cell content (the formula text for formula cells)."""
+    try:
+        r, c = _parse_ref(ref)
+    except ValueError:
+        return None
+    return _sheet_raw_of(name).get((r, c))
+
+
+def sheet_clear(name: str) -> bool:
+    raw = _sheet_raw_of(name)
+    raw.clear()
+    grid_ctrl_clear(name)
+    return True
+
+
+def sheet_to_csv(name: str, path: str) -> bool:
+    """Export evaluated cell values (formulas already resolved in the grid)."""
+    return grid_ctrl_to_csv(name, path)
+
+
 # ==============================================================================
 # Rich text
 # ==============================================================================
@@ -4611,7 +4963,7 @@ def editor(name: str, owner: str = "", value: str = "",
 
     Efficient syntax highlighting: a lexer + per-style colour palette tuned
     per ``language`` (python, basic, c/cpp, javascript, html, xml, css, sql,
-    json), a fold margin, current-line highlight, bracket matching, line-number
+    json, pylua, text/plain for no highlighting), a fold margin, current-line highlight, bracket matching, line-number
     margin auto-sized to the document, and ``indent``-space tabbing.
     """
     parent = _engine.views.get(owner)
@@ -4628,6 +4980,9 @@ def editor(name: str, owner: str = "", value: str = "",
         lex_map = {
             "python": _stc.STC_LEX_PYTHON, "py": _stc.STC_LEX_PYTHON,
             "basic": _stc.STC_LEX_PYTHON,  # no BASIC lexer in stc; use python-ish
+            "pylua": _stc.STC_LEX_PYTHON,
+            "text": _stc.STC_LEX_NULL, "plain": _stc.STC_LEX_NULL,
+            "none": _stc.STC_LEX_NULL,
             "bas": _stc.STC_LEX_PYTHON,
             "c": _stc.STC_LEX_CPP, "cpp": _stc.STC_LEX_CPP, "h": _stc.STC_LEX_CPP,
             "javascript": _stc.STC_LEX_CPP, "js": _stc.STC_LEX_CPP,
@@ -4667,7 +5022,13 @@ def editor(name: str, owner: str = "", value: str = "",
                           "typeof var void while with yield true false null undefined",
         }
         try:
-            w.SetKeyWords(0, kw.get(lang, kw["python"]))
+            if lang == "pylua":
+                w.SetKeyWords(0, kw.get("basic", "") + " TRUE FALSE NULL "
+                              + _pylua_api_words())
+            elif lang in ("text", "plain", "none"):
+                w.SetKeyWords(0, "")
+            else:
+                w.SetKeyWords(0, kw.get(lang, kw["python"]))
         except Exception:
             pass
         # -- font for the default style (others inherit it via StyleClearAll) -
@@ -4707,7 +5068,7 @@ def editor(name: str, owner: str = "", value: str = "",
                 w.StyleSetForeground(style_id, _wx_colour(pal[key]))
             except Exception:
                 pass
-        if lang in ("python", "py", "basic", "bas"):
+        if lang in ("python", "py", "basic", "bas", "pylua"):
             _col(getattr(_stc, "STC_P_WORD", 5), "keyword")
             _col(getattr(_stc, "STC_P_COMMENTLINE", 1), "comment")
             _col(getattr(_stc, "STC_P_COMMENTBLOCK", 2), "comment")
@@ -5306,6 +5667,31 @@ def editor_set_font(name: str, face: str = "", size: int = 0) -> bool:
     return False
 
 
+def editor_set_wrap(name: str, mode: str = "word") -> bool:
+    """Toggle word wrapping in an editor. mode: 'word' (default), 'char'
+    or 'none' (no wrapping). Returns True on success."""
+    w = _engine.widgets.get(name)
+    if w is None:
+        return False
+    m = (mode or "word").lower()
+    if _is_stc(w):
+        modes = {"word": _stc.STC_WRAP_WORD, "char": _stc.STC_WRAP_CHAR,
+                 "none": _stc.STC_WRAP_NONE}
+        try:
+            w.SetWrapMode(modes.get(m, _stc.STC_WRAP_WORD))
+            return True
+        except Exception:
+            return False
+    if isinstance(w, wx.TextCtrl):
+        try:
+            w.SetWindowStyle(wx.TE_MULTILINE | (wx.TE_WORDWRAP if m != "none"
+                                                else wx.TE_DONTWRAP))
+            return True
+        except Exception:
+            return False
+    return False
+
+
 def editor_focus(name: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -5327,7 +5713,19 @@ _EDITOR_LEX = {
     "javascript": "STC_LEX_CPP", "js": "STC_LEX_CPP",
     "html": "STC_LEX_HTML", "htm": "STC_LEX_HTML", "xml": "STC_LEX_XML",
     "css": "STC_LEX_CSS", "sql": "STC_LEX_SQL", "json": "STC_LEX_JSON",
+    "pylua": "STC_LEX_PYTHON",
+    "text": "STC_LEX_NULL", "plain": "STC_LEX_NULL", "none": "STC_LEX_NULL",
 }
+
+
+def _pylua_api_words() -> str:
+    """Every public yabgui API name, used as keywords for the 'pylua'
+    language so calls like window_open / editor / tabview_add highlight."""
+    try:
+        return " ".join(sorted(n for n, v in globals().items()
+                               if callable(v) and not n.startswith("_")))
+    except Exception:
+        return ""
 _EDITOR_KW = {
     "python": "and as assert async await break class continue def del elif else "
               "except finally for from global if import in is lambda None nonlocal "
@@ -5374,7 +5772,13 @@ def _editor_style_lex(w, lang: str) -> None:
     except Exception:
         pass
     try:
-        w.SetKeyWords(0, _EDITOR_KW.get(lang, _EDITOR_KW["python"]))
+        if lang == "pylua":
+            w.SetKeyWords(0, _EDITOR_KW.get("basic", "") + " TRUE FALSE NULL "
+                          + _pylua_api_words())
+        elif lang in ("text", "plain", "none"):
+            w.SetKeyWords(0, "")
+        else:
+            w.SetKeyWords(0, _EDITOR_KW.get(lang, _EDITOR_KW["python"]))
     except Exception:
         pass
 
@@ -5385,7 +5789,7 @@ def _editor_style_lex(w, lang: str) -> None:
             pass
     # pick the palette stored on the widget (set by editor() or editor_set_theme)
     pal = getattr(w, "_yabgui_pal", _EDITOR_PAL["dark"])
-    if lang in ("python", "py", "basic", "bas"):
+    if lang in ("python", "py", "basic", "bas", "pylua"):
         for sid, key in (("STC_P_WORD", "keyword"), ("STC_P_COMMENTLINE", "comment"),
                          ("STC_P_COMMENTBLOCK", "comment"), ("STC_P_STRING", "string"),
                          ("STC_P_CHARACTER", "string"), ("STC_P_TRIPLE", "string"),
@@ -5433,6 +5837,7 @@ def editor_set_language(name: str, language: str) -> bool:
         return False
     try:
         _editor_style_lex(w, language)
+        w._yabgui_lang = (language or "").lower()
         w.Colourise(0, -1)
         return True
     except Exception:
@@ -5634,15 +6039,28 @@ def webview(name: str, owner: str = "", url: str = "",
     parent = _engine.views.get(owner)
     if not parent:
         return None
-    w = _html2.WebView.New(parent)
-    if url:
-        w.LoadURL(url)
-    elif html:
-        w.SetPage(html, "")
-    if on_title:
-        w.Bind(_html2.EVT_WEBVIEW_TITLE_CHANGED, _wrap_cb(on_title))
+    try:
+        w = _html2.WebView.New(parent)
+        if w is None:
+            print("[yabgui] webview: no backend available (missing WebView2 "
+                  "runtime on Windows?)")
+            return None
+        if url:
+            w.LoadURL(url)
+        elif html:
+            w.SetPage(html, "")
+        if on_title:
+            w.Bind(_html2.EVT_WEBVIEW_TITLE_CHANGED, _wrap_cb(on_title))
+    except Exception as e:
+        print(f"[yabgui] webview creation failed: {e}")
+        return None
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
+def _webview_of(name: str):
+    w = _engine.widgets.get(name)
+    return w if isinstance(w, _html2.WebView) else None
 
 
 def webview_load(name: str, url: str) -> bool:
@@ -5924,6 +6342,151 @@ def markdown_editor_export_html(name: str, path: str,
 # Image viewer (zoom / pan / fit)
 # ==============================================================================
 
+# ---- Off-screen image generation (callers never touch wx) ------------------
+
+def _image_type_of(path: str, fmt: str = "") -> int:
+    import os as _os
+    ext = (fmt or _os.path.splitext(str(path))[1]).lower()
+    return {".png": wx.BITMAP_TYPE_PNG, ".jpg": wx.BITMAP_TYPE_JPEG,
+            ".jpeg": wx.BITMAP_TYPE_JPEG, ".bmp": wx.BITMAP_TYPE_BMP,
+            ".gif": wx.BITMAP_TYPE_GIF, ".tif": wx.BITMAP_TYPE_TIF,
+            ".tiff": wx.BITMAP_TYPE_TIF, ".xpm": wx.BITMAP_TYPE_XPM,
+            }.get(ext, wx.BITMAP_TYPE_PNG)
+
+
+def image_new(name: str, width: int, height: int, bg: str = "#ffffff") -> bool:
+    """Create an off-screen drawing surface registered under `name`.
+
+    Draw on it with image_line / image_rect / image_circle / image_text,
+    then persist it with image_save(path) and release it with image_free().
+    Coordinates are logical pixels (DPI-scaled automatically).
+    """
+    try:
+        _engine.ensure_app()
+        w, h = max(1, int(_scale(width))), max(1, int(_scale(height)))
+        bmp = wx.Bitmap(w, h)
+        dc = wx.MemoryDC(bmp)
+        dc.SetBackground(wx.Brush(_wx_colour(bg)))
+        dc.Clear()
+        dc.SelectObject(wx.NullBitmap)
+        _engine.images[name] = {"bmp": bmp, "w": int(width), "h": int(height)}
+        return True
+    except Exception:
+        return False
+
+
+def _image_dc_of(name: str):
+    rec = _engine.images.get(name)
+    if rec is None:
+        return None, None
+    try:
+        return rec, wx.MemoryDC(rec["bmp"])
+    except Exception:
+        return None, None
+
+
+def _image_done(dc) -> None:
+    try:
+        dc.SelectObject(wx.NullBitmap)
+    except Exception:
+        pass
+
+
+def image_clear(name: str, color: str = "#ffffff") -> bool:
+    rec, dc = _image_dc_of(name)
+    if dc is None:
+        return False
+    try:
+        dc.SetBackground(wx.Brush(_wx_colour(color)))
+        dc.Clear()
+    except Exception:
+        pass
+    _image_done(dc)
+    return True
+
+
+def image_line(name: str, x1: int, y1: int, x2: int, y2: int,
+               color: str = "#000000", width: int = 1) -> bool:
+    rec, dc = _image_dc_of(name)
+    if dc is None:
+        return False
+    try:
+        dc.SetPen(wx.Pen(_wx_colour(color), max(1, int(_scale(width)))))
+        dc.DrawLine(int(_scale(x1)), int(_scale(y1)),
+                    int(_scale(x2)), int(_scale(y2)))
+    except Exception:
+        pass
+    _image_done(dc)
+    return True
+
+
+def image_rect(name: str, x: int, y: int, w: int, h: int,
+               color: str = "#000000", fill: bool = False) -> bool:
+    rec, dc = _image_dc_of(name)
+    if dc is None:
+        return False
+    try:
+        col = _wx_colour(color)
+        dc.SetPen(wx.Pen(col))
+        dc.SetBrush(wx.Brush(col) if fill else wx.Brush(wx.Colour(0, 0, 0, 0)))
+        dc.DrawRectangle(int(_scale(x)), int(_scale(y)),
+                         max(1, int(_scale(w))), max(1, int(_scale(h))))
+    except Exception:
+        pass
+    _image_done(dc)
+    return True
+
+
+def image_circle(name: str, x: int, y: int, r: int,
+                 color: str = "#000000", fill: bool = False) -> bool:
+    rec, dc = _image_dc_of(name)
+    if dc is None:
+        return False
+    try:
+        col = _wx_colour(color)
+        dc.SetPen(wx.Pen(col))
+        dc.SetBrush(wx.Brush(col) if fill else wx.Brush(wx.Colour(0, 0, 0, 0)))
+        dc.DrawCircle(int(_scale(x)), int(_scale(y)), max(1, int(_scale(r))))
+    except Exception:
+        pass
+    _image_done(dc)
+    return True
+
+
+def image_text(name: str, x: int, y: int, text: str, color: str = "#000000",
+               font_size: int = 12, bold: bool = False) -> bool:
+    rec, dc = _image_dc_of(name)
+    if dc is None:
+        return False
+    try:
+        weight = wx.FONTWEIGHT_BOLD if bold else wx.FONTWEIGHT_NORMAL
+        dc.SetFont(wx.Font(max(6, int(_scale(font_size))), wx.FONTFAMILY_SWISS,
+                           wx.FONTSTYLE_NORMAL, weight))
+        dc.SetTextForeground(_wx_colour(color))
+        dc.DrawText(str(text), int(_scale(x)), int(_scale(y)))
+    except Exception:
+        pass
+    _image_done(dc)
+    return True
+
+
+def image_save(name: str, path: str, fmt: str = "") -> bool:
+    """Save a generated image to a file (type from the extension unless fmt
+    is given, e.g. 'png'). Returns True on success."""
+    rec = _engine.images.get(name)
+    if rec is None:
+        return False
+    try:
+        return bool(rec["bmp"].SaveFile(str(path), _image_type_of(path, fmt)))
+    except Exception:
+        return False
+
+
+def image_free(name: str) -> bool:
+    """Release a generated image (frees its bitmap)."""
+    return _engine.images.pop(name, None) is not None
+
+
 def image(name: str, owner: str = "", path: str = "",
           proportion: int = 0, expand: bool = False, border: int = 0,
           align: Optional[str] = None, scale: Optional[float] = None
@@ -5937,12 +6500,34 @@ def image(name: str, owner: str = "", path: str = "",
         bmp = wx.Bitmap(path, wx.BITMAP_TYPE_ANY)
         if scale and bmp.IsOk():
             img = bmp.ConvertToImage()
-            img.Rescale(int(bmp.GetWidth() * scale), int(bmp.GetHeight() * scale),
-                        wx.IMAGE_QUALITY_HIGH)
-            bmp = wx.Bitmap(img)
+            if img.IsOk() and bmp.GetWidth() > 0 and bmp.GetHeight() > 0:
+                img.Rescale(max(1, int(bmp.GetWidth() * scale)),
+                            max(1, int(bmp.GetHeight() * scale)),
+                            wx.IMAGE_QUALITY_HIGH)
+                bmp = wx.Bitmap(img)
     w = wx.StaticBitmap(parent, bitmap=bmp)
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
+
+
+def _viewer_image_from_path(path: str) -> wx.Image:
+    """Decode an image file to a wx.Image, trying the platform-independent
+    wx.Image loader first and the wx.Bitmap fallback second. Returns an
+    invalid wx.Image (never raises) if the file is missing or undecodable."""
+    if path and os.path.exists(path):
+        try:
+            img = wx.Image(path)
+            if img.IsOk():
+                return img
+        except Exception:
+            pass
+        try:
+            img = wx.Bitmap(path, wx.BITMAP_TYPE_ANY).ConvertToImage()
+            if img.IsOk():
+                return img
+        except Exception:
+            pass
+    return wx.NullImage
 
 
 def image_viewer(name: str, owner: str = "", path: str = "",
@@ -5956,13 +6541,18 @@ def image_viewer(name: str, owner: str = "", path: str = "",
     sz = wx.BoxSizer(wx.VERTICAL)
     p.SetSizer(sz)
     p.SetupScrolling(scroll_x=True, scroll_y=True)
-    bmp = wx.Bitmap(path, wx.BITMAP_TYPE_ANY) if path and os.path.exists(path) \
-        else wx.NullBitmap
+    orig = _viewer_image_from_path(path)
+    bmp = wx.Bitmap(orig) if orig.IsOk() else wx.NullBitmap
     img = wx.StaticBitmap(p, bitmap=bmp)
     sz.Add(img, 0, wx.ALIGN_CENTER)
+    # A ScrolledPanel collapses to height 0 when placed (even with
+    # proportion=1) in a scrolled parent whose other children overflow it,
+    # so give the viewer an explicit, content-aware minimum height.
+    _min_h = min(orig.GetHeight(), 300) if orig.IsOk() else 120
+    p.SetMinSize((-1, max(80, _min_h)))
     _engine.widgets[name] = p
     _engine.widgets[name + ".__img"] = img
-    _engine.widgets[name + ".__orig"] = bmp
+    _engine.widgets[name + ".__orig"] = orig
     _engine.widgets[name + ".__zoom"] = 1.0
 
     def _on_wheel(evt):
@@ -5975,55 +6565,68 @@ def image_viewer(name: str, owner: str = "", path: str = "",
 
 
 def image_viewer_load(name: str, path: str) -> bool:
-    bmp = wx.Bitmap(path, wx.BITMAP_TYPE_ANY) if path and os.path.exists(path) \
-        else wx.NullBitmap
-    if not bmp.IsOk():
+    orig = _viewer_image_from_path(path)
+    if not orig.IsOk():
         return False
-    _engine.widgets[name + ".__orig"] = bmp
+    _engine.widgets[name + ".__orig"] = orig
     _engine.widgets[name + ".__zoom"] = 1.0
     img = _engine.widgets.get(name + ".__img")
     if isinstance(img, wx.StaticBitmap):
-        img.SetBitmap(bmp)
+        img.SetBitmap(wx.Bitmap(orig))
         img.GetParent().Layout()
         return True
     return False
 
 
 def image_viewer_zoom(name: str, factor: float) -> bool:
-    bmp = _engine.widgets.get(name + ".__orig")
+    orig = _engine.widgets.get(name + ".__orig")
     img = _engine.widgets.get(name + ".__img")
-    if not (isinstance(bmp, wx.Bitmap) and bmp.IsOk() and isinstance(img, wx.StaticBitmap)):
+    if not (isinstance(orig, wx.Image) and orig.IsOk() and isinstance(img, wx.StaticBitmap)):
         return False
     zoom = _engine.widgets.get(name + ".__zoom", 1.0) * factor
     zoom = max(0.1, min(10.0, zoom))
     _engine.widgets[name + ".__zoom"] = zoom
-    wi = wx.Image(bmp.ConvertToImage())
-    nw = max(1, int(bmp.GetWidth() * zoom))
-    nh = max(1, int(bmp.GetHeight() * zoom))
-    wi.Rescale(nw, nh, wx.IMAGE_QUALITY_HIGH)
-    img.SetBitmap(wx.Bitmap(wi))
+    nw = max(1, int(orig.GetWidth() * zoom))
+    nh = max(1, int(orig.GetHeight() * zoom))
+    try:
+        wi = wx.Image(orig)
+        wi.Rescale(nw, nh, wx.IMAGE_QUALITY_HIGH)
+        if not wi.IsOk():
+            return False
+        bmp = wx.Bitmap(wi)
+        if not bmp.IsOk():
+            return False
+    except Exception:
+        return False
+    img.SetBitmap(bmp)
     img.GetParent().Layout()
     return True
 
 
 def image_viewer_fit(name: str) -> bool:
-    bmp = _engine.widgets.get(name + ".__orig")
+    orig = _engine.widgets.get(name + ".__orig")
     img = _engine.widgets.get(name + ".__img")
     panel = _engine.widgets.get(name)
-    if not (isinstance(bmp, wx.Bitmap) and bmp.IsOk() and isinstance(img, wx.StaticBitmap)):
+    if not (isinstance(orig, wx.Image) and orig.IsOk() and isinstance(img, wx.StaticBitmap)):
         return False
     avail = panel.GetClientSize()
     if avail.width <= 0 or avail.height <= 0:
         return False
-    fx = avail.width / bmp.GetWidth()
-    fy = avail.height / bmp.GetHeight()
-    factor = min(fx, fy)
+    factor = min(avail.width / orig.GetWidth(), avail.height / orig.GetHeight())
     _engine.widgets[name + ".__zoom"] = factor
-    wi = wx.Image(bmp.ConvertToImage())
-    wi.Rescale(max(1, int(bmp.GetWidth() * factor)),
-               max(1, int(bmp.GetHeight() * factor)),
-               wx.IMAGE_QUALITY_HIGH)
-    img.SetBitmap(wx.Bitmap(wi))
+    try:
+        wi = wx.Image(orig)
+        wi.Rescale(max(1, int(orig.GetWidth() * factor)),
+                   max(1, int(orig.GetHeight() * factor)),
+                   wx.IMAGE_QUALITY_HIGH)
+        if not wi.IsOk():
+            return False
+        bmp = wx.Bitmap(wi)
+        if not bmp.IsOk():
+            return False
+    except Exception:
+        return False
+    img.SetBitmap(bmp)
     panel.Layout()
     return True
 
@@ -6127,19 +6730,29 @@ def property_grid_values(name: str) -> Dict[str, Any]:
 def animated_image(name: str, owner: str, path: str = "",
                     proportion: int = 0, expand: bool = False,
                     border: int = 0, play: bool = True, padx=None, pady=None) -> Optional[Any]:
-    """Display and play an animated GIF (or other wx-supported animation)."""
+    """Display and play an animated GIF (or other wx-supported animation).
+
+    Only GIF/ANI have wx animation handlers: for any other file (PNG, JPEG,
+    ...) this falls back to a static image instead of building an
+    AnimationCtrl from an invalid animation."""
     parent = _engine.views.get(owner)
     if not parent:
         return None
     ani = wx.adv.Animation()
+    loaded = False
     if path and os.path.exists(path):
         try:
-            ani.LoadFile(path)
+            loaded = bool(ani.LoadFile(path)) and ani.IsOk()
         except Exception:
-            pass
-    w = wx.adv.AnimationCtrl(parent, anim=ani)
-    if play and ani.IsOk():
-        w.Play()
+            loaded = False
+    if loaded:
+        w = wx.adv.AnimationCtrl(parent, anim=ani)
+        if play:
+            w.Play()
+    else:
+        img = _viewer_image_from_path(path)
+        w = wx.StaticBitmap(parent,
+                            bitmap=wx.Bitmap(img) if img.IsOk() else wx.NullBitmap)
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
 
@@ -6148,9 +6761,12 @@ def animated_image_load(name: str, path: str, play: bool = True) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
         return False
+    if not isinstance(w, wx.adv.AnimationCtrl):
+        return image_viewer_load(name, path) if hasattr(_engine.widgets.get(name), "SetBitmap") else False
     ani = wx.adv.Animation()
     try:
-        ani.LoadFile(path)
+        if not (ani.LoadFile(path) and ani.IsOk()):
+            return False
         w.SetAnimation(ani)
         if play:
             w.Play()
@@ -7362,7 +7978,11 @@ def splash(name: str, owner: Optional[str] = None, image_path: str = "",
     if not bmp.IsOk():
         return None
     splash_style = wx.adv.SPLASH_CENTRE_ON_SCREEN | wx.adv.SPLASH_TIMEOUT
-    sp = wx.adv.SplashScreen(bmp, splash_style, milliseconds, None, -1)
+    parent = _get_frame_for(owner) if owner else None
+    try:
+        sp = wx.adv.SplashScreen(bmp, splash_style, milliseconds, parent, -1)
+    except Exception:
+        return None
     _engine.widgets[name] = sp
     return sp
 
@@ -7847,7 +8467,7 @@ def after(ms: int, fn: Callable[[], None]) -> wx.Timer:
 
     def _once(evt):
         try:
-            fn()
+            _safe_callback(fn, evt)
         except Exception:
             traceback.print_exc()
         finally:
@@ -7875,7 +8495,7 @@ def every(ms: int, fn: Callable[[], None]) -> wx.Timer:
 
     def _tick(evt):
         try:
-            fn()
+            _safe_callback(fn, evt)
         except Exception:
             traceback.print_exc()
 
@@ -7970,6 +8590,8 @@ def refresh(name: Optional[str] = None) -> None:
         fr = _engine.frames.get(n)
         if fr:
             fr.Layout()
+            if getattr(fr, "_yab_autofit", False):
+                _autofit_tracked(fr)
 
 
 def refresh_all() -> None:
@@ -7981,12 +8603,8 @@ def layout(owner: str) -> None:
 
 
 def fit_window(name: str) -> None:
-    fr = _engine.frames.get(name)
-    if fr:
-        try:
-            fr.Fit()
-        except Exception:
-            pass
+    """Fit a window to its GUI elements (both grow and shrink)."""
+    window_autofit(name, grow_only=False)
 
 
 # ==============================================================================
@@ -8188,10 +8806,60 @@ frame_get = window_get
 frame_set = window_set
 
 
+def _demo_assets() -> Dict[str, str]:
+    """Generate the demo's PNG assets at runtime (no shipped binaries)."""
+    import tempfile
+    d = os.path.join(tempfile.gettempdir(), "yabgui_demo_assets")
+    try:
+        os.makedirs(d, exist_ok=True)
+    except Exception:
+        return {}
+    paths: Dict[str, str] = {}
+
+    def _save(key: str, bmp: wx.Bitmap) -> None:
+        p = os.path.join(d, key + ".png")
+        try:
+            if bmp.SaveFile(p, wx.BITMAP_TYPE_PNG):
+                paths[key] = p
+        except Exception:
+            pass
+
+    splash_bmp = wx.Bitmap(260, 150)
+    dc = wx.MemoryDC(splash_bmp)
+    dc.SetBackground(wx.Brush(wx.Colour(30, 41, 59)))
+    dc.Clear()
+    dc.SetTextForeground(wx.WHITE)
+    dc.SetFont(wx.Font(24, wx.FONTFAMILY_SWISS, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_BOLD))
+    dc.DrawText("yabgui", 32, 34)
+    dc.SetFont(wx.Font(10, wx.FONTFAMILY_SWISS, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL))
+    dc.DrawText("Professional GUI API - demo", 32, 84)
+    dc.DrawText("Loading widgets...", 32, 104)
+    dc.SelectObject(wx.NullBitmap)
+    _save("splash", splash_bmp)
+
+    photo = wx.Bitmap(320, 200)
+    dc = wx.MemoryDC(photo)
+    dc.SetBackground(wx.Brush(wx.Colour(14, 165, 233)))
+    dc.Clear()
+    dc.SetBrush(wx.Brush(wx.Colour(250, 204, 21)))
+    dc.SetPen(wx.Pen(wx.Colour(250, 204, 21)))
+    dc.DrawCircle(240, 50, 28)
+    dc.SetBrush(wx.Brush(wx.Colour(34, 197, 94)))
+    dc.SetPen(wx.Pen(wx.Colour(22, 163, 74)))
+    dc.DrawRectangle(20, 110, 280, 70)
+    dc.SetBrush(wx.Brush(wx.Colour(239, 68, 68)))
+    dc.DrawRectangle(40, 90, 60, 40)
+    dc.DrawRectangle(120, 70, 60, 60)
+    dc.SelectObject(wx.NullBitmap)
+    _save("photo", photo)
+    return paths
+
+
 def _demo():
     """A tour of the yabgui API. Run `python yabgui.py` to launch it."""
     window_open(name="Main", title="YAB Professional GUI API", size=(1180, 760))
     window_restore_geometry(name="Main")
+    assets = _demo_assets()
 
     # ---- Menu bar ---------------------------------------------------------
     def _on_open(evt):
@@ -8236,6 +8904,17 @@ def _demo():
               handler=lambda e: theme_apply("dark", "Main"))
     menu_item(name="mi_slate", owner="view", text="Theme: &Slate", kind="radio",
               handler=lambda e: theme_apply("slate", "Main"))
+    submenu(name="view_panels", owner="view", text="Info Panels")
+    menu_item(name="mi_panel_a", owner="view_panels", text="Panel A", kind="check",
+              checked=True,
+              handler=lambda e: statusbar_set("Main", "Panel A toggled", 1))
+    menu_check("mi_panel_a", "view_panels", True)
+    menu_enable("mi_panel_a", "view_panels", True)
+    menu_item_text("mi_panel_a", "view_panels", "Panel &A visible")
+    menu_item(name="mi_barinfo", owner="view", text="Menubar info",
+              handler=lambda e: alert(f"Menus in bar: "
+                                      f"{menubar_get('__default__', 'Main').GetMenuCount()}"))
+    menubar_attach("__default__", "Main")  # explicit (re)attach of the demo bar
 
     menu(name="dialog", owner="Main", label="&Dialogs")
     menu_item(name="mi_alert", owner="dialog", text="&Alert", handler=lambda e: alert("Hello from yabgui!"))
@@ -8298,6 +8977,8 @@ def _demo():
     toolbar_choice(name="tbi_theme", owner="tb", choices=["Light", "Dark", "Slate", "Sepia"],
                    on_select=lambda e: theme_apply(
                        get_prop("tbi_theme", "selected").lower(), "Main"))
+    toolbar_label(name="tbi_lbl", owner="tb", text="Ready")
+    toolbar_realize("tb")
 
     # ---- Status bar -------------------------------------------------------
     statusbar(owner="Main", fields=3, widths=[-2, 120, 120], text="Ready")
@@ -8323,7 +9004,7 @@ def _demo():
              proportion=1, expand=True)
     box(name="row_phone", owner="form", orientation="horizontal", expand=True, border=6)
     label(name="lbl_phone", owner="row_phone", text_="Phone", bold=True, align="center_v", border=4)
-    masked_input(name="txt_phone", owner="row_phone", mask="!!!-!!!-!!!!",
+    masked_input(name="txt_phone", owner="row_phone", mask="###-###-####",
                  placeholder="555-123-4567", proportion=1)
     box(name="row_role", owner="form", orientation="horizontal", expand=True, border=6)
     label(name="lbl_role", owner="row_role", text_="Role", bold=True, align="center_v", border=4)
@@ -8428,6 +9109,54 @@ def _demo():
                on_dclick=lambda e: alert(f"Activated: {listctrl_row('dt', listctrl_selected('dt'))}"))
     listctrl_autosize(name="dt")
 
+    # === Tab 2b: Grid + Spreadsheet ======================================
+    tabview_add(name="tab_sheets", owner="tabs", text="Sheets")
+    splitter(name="sp_sheets", owner="tab_sheets", proportion=1, expand=True, min_pane=200)
+    splitter_add(name="sh_left", owner="sp_sheets", orientation="vertical")
+    splitter_add(name="sh_right", owner="sp_sheets", orientation="vertical")
+    splitter_split(name="sp_sheets", sash_position=560)
+
+    heading(name="sh_h1", owner="sh_left", text="Data grid (grid_ctrl)", level=3, border=4)
+    grid_ctrl(name="sh_grid", owner="sh_left", rows=8, cols=5,
+              col_labels=["Item", "Qty", "Price", "Total", "Notes"],
+              on_cell_changed=lambda e: statusbar_set(
+                  "Main", f"Grid edit: row {e.GetRow() + 1}, col {e.GetCol() + 1}", 1),
+              proportion=1, expand=True, border=4)
+    grid_ctrl_set_data("sh_grid", [
+        ["Widget", "3", "19.99", "59.97", "beta"],
+        ["Gadget", "10", "4.50", "45.00", ""],
+        ["Thing", "1", "129.00", "129.00", "clearance"],
+    ])
+    grid_ctrl_autosize("sh_grid")
+
+    heading(name="sh_h2", owner="sh_right", text="Spreadsheet (formulas)", level=3, border=4)
+    box(name="sheet_tools", owner="sh_right", orientation="horizontal", expand=True, border=4)
+    def _add_totals(evt):
+        sheet_set("sheet", "A6", "TOTAL")
+        sheet_set("sheet", "B6", "=SUM(B1:B5)")
+        sheet_set("sheet", "C6", "=SUM(C1:C5)")
+    def _save_sheet(evt):
+        p = file_save_dialog("Save sheet", "CSV (*.csv)|*.csv", default_file="sheet.csv")
+        if p:
+            alert("Saved" if sheet_to_csv("sheet", p) else "Save failed",
+                  alert_type="info" if p else "error")
+    button(name="sheet_totals", owner="sheet_tools", text="Add totals", on_click=_add_totals)
+    button(name="sheet_csv", owner="sheet_tools", text="Save CSV", on_click=_save_sheet)
+    text(name="sheet_info", owner="sheet_tools",
+         text="Type =SUM(A1:A5), =AVG(A1:A5), =A1*B1 ...", border=6)
+    spreadsheet(name="sheet", owner="sh_right", rows=10, cols=6,
+                proportion=1, expand=True, border=4,
+                on_cell_changed=lambda e: statusbar_set(
+                    "Main", f"Sheet: {_col_letters(e.GetCol())}{e.GetRow() + 1} "
+                            f"= {sheet_get('sheet', (e.GetRow(), e.GetCol()))}", 1))
+    for i, v in enumerate(["10", "20", "30", "40", "50"]):
+        sheet_set("sheet", f"A{i + 1}", v)
+    sheet_set("sheet", "B1", "=A1*2")
+    sheet_set("sheet", "B2", "=SUM(A1:A5)")
+    sheet_set("sheet", "B3", "=AVG(A1:A5)")
+    sheet_set("sheet", "B4", "=MIN(A1:A5)")
+    sheet_set("sheet", "B5", "=MAX(A1:A5)")
+
     # === Tab 3: Markdown editor + HTML viewer ============================
     tabview_add(name="tab_md", owner="tabs", text="Markdown")
     box(name="md_tools", owner="tab_md", orientation="horizontal", expand=True, border=4)
@@ -8455,7 +9184,72 @@ def _demo():
              on_link=lambda href: alert(f"Link clicked: {href}"),
              proportion=1, expand=True)
 
-    # === Tab 5: Widgets showcase =========================================
+    # === Tab 4b: Rich text / editor / viewers ============================
+    tabview_add(name="tab_docs", owner="tabs", text="Docs")
+    panel_scrolled(name="docs_scroll", owner="tab_docs", proportion=1, expand=True, border=8)
+    heading(name="docs_h", owner="docs_scroll", text="Rich text, code editor, viewers", level=2)
+    text(name="docs_lbl_rt", owner="docs_scroll", text="Rich text", bold=True, border=4)
+    richtext(name="rt", owner="docs_scroll",
+             value="Rich text control.\nFormatting: ",
+             proportion=1, expand=True, border=4)
+    richtext_append("rt", "bold", bold=True)
+    richtext_append("rt", ", ")
+    richtext_append("rt", "italic", italic=True)
+    richtext_append("rt", ", ")
+    richtext_append("rt", "and coloured", color="#2563eb")
+    richtext_append("rt", " text.\n")
+    text(name="docs_lbl_ed", owner="docs_scroll", text="Code editor (Scintilla)", bold=True, border=4)
+    editor(name="ed", owner="docs_scroll",
+           value="def hello():\n    return 'world'\n\n\n",
+           language="python", theme="light", proportion=1, expand=True, border=4)
+    text(name="docs_lbl_md", owner="docs_scroll", text="Markdown viewer (read-only)",
+         bold=True, border=4)
+    markdown_viewer(name="md_view", owner="docs_scroll",
+                    text="# Read-only\n\nRendered **markdown**, no editor.\n\n"
+                         "- item one\n- item two\n",
+                    proportion=1, expand=True, border=4)
+    if _HAS_WEBVIEW:
+        try:
+            text(name="docs_lbl_wv", owner="docs_scroll", text="WebView (modern engine)",
+                 bold=True, border=4)
+            webview(name="wv", owner="docs_scroll",
+                    html="<h3>WebView</h3><p>Modern Chromium/WebKit engine.</p>",
+                    proportion=1, expand=True, border=4)
+        except Exception:
+            print("[yabgui] demo: webview unavailable, skipping")
+
+    # === Tab 4c: Media / graphics ========================================
+    tabview_add(name="tab_media", owner="tabs", text="Media")
+    panel_scrolled(name="media_scroll", owner="tab_media", proportion=1, expand=True, border=8)
+    banner(name="mb_banner", owner="media_scroll", title="Media & Graphics",
+           subtitle="Canvas drawing, images, property grid", expand=True, border=6)
+    box(name="media_row", owner="media_scroll", orientation="horizontal", expand=True, border=4)
+    canvas(name="cv", owner="media_row", width=280, height=190, bg="#0f172a",
+           fixed=True, border=6)
+    canvas_clear("cv", "#0f172a")
+    canvas_circle("cv", 70, 95, 45, color="#38bdf8", fill=True)
+    canvas_rect("cv", 140, 50, 110, 70, color="#22c55e", fill=True)
+    canvas_line("cv", 10, 10, 270, 180, color="#f59e0b", width=3)
+    canvas_text("cv", 16, 168, "canvas demo", color="#ffffff")
+    image(name="img_small", owner="media_row", path=assets.get("photo", ""),
+          border=6, scale=0.6)
+    text(name="media_lbl_imgv", owner="media_scroll", text="Image viewer (wheel = zoom)",
+         bold=True, border=4)
+    image_viewer(name="imgv", owner="media_scroll", path=assets.get("photo", ""),
+                 proportion=1, expand=True, border=6)
+    text(name="media_lbl_anim", owner="media_scroll",
+         text="Animated image (static for non-GIF files)", bold=True, border=4)
+    animated_image(name="anim", owner="media_scroll", path=assets.get("photo", ""),
+                   play=False, border=6)
+    if _HAS_PROPGRID:
+        text(name="media_lbl_pg", owner="media_scroll", text="Property grid",
+             bold=True, border=4)
+        property_grid(name="pg", owner="media_scroll", proportion=0, expand=True, border=6)
+        property_grid_add("pg", "Name", "yabgui", category="App")
+        property_grid_add("pg", "Version", "1.0", category="App")
+        property_grid_add("pg", "Dark mode", False, category="Appearance", kind="bool")
+
+    # === Tab 5: Widgets showcase ==========================================
     tabview_add(name="tab_widgets", owner="tabs", text="Widgets")
     panel_scrolled(name="wscroll", owner="tab_widgets", proportion=1, expand=True, border=8)
     heading(name="ws_h", owner="wscroll", text="Widget Gallery", level=2)
@@ -8519,6 +9313,94 @@ def _demo():
            on_click=lambda e: toast("yabgui", "Hello from the system tray!"))
     button(name="btn_yes_no_cancel", owner="misc_panel", text="Yes / No / Cancel", border=6,
            on_click=lambda e: alert(f"You chose: {yes_no_cancel('Save your work before exiting?')}"))
+
+    static_box(name="sb_layouts", owner="wscroll", label="Layouts", expand=True, border=4)
+    panel(name="lay_panel", owner="sb_layouts", orientation="vertical", expand=True, border=6)
+    text(name="lay_lbl_grid", owner="lay_panel",
+         text="grid_layout / flex_grid / gridbag / wrap_layout", bold=True, border=4)
+    grid_layout(name="lay_grid", owner="lay_panel", rows=2, cols=2, hgap=4, vgap=4,
+                expand=True, border=4)
+    button(name="lay_g1", owner="lay_grid", text="1,1")
+    button(name="lay_g2", owner="lay_grid", text="1,2")
+    button(name="lay_g3", owner="lay_grid", text="2,1")
+    button(name="lay_g4", owner="lay_grid", text="2,2")
+    flex_grid(name="lay_flex", owner="lay_panel", rows=1, cols=2, growable=[1],
+              expand=True, border=4)
+    text(name="lay_f1", owner="lay_flex", text="fixed column", border=4)
+    text(name="lay_f2", owner="lay_flex", text="growable column", border=4)
+    gridbag(name="lay_bag", owner="lay_panel", expand=True, border=4)
+    lay_b1 = button(name="lay_b1", owner="lay_bag", text="0,0")
+    lay_b2 = button(name="lay_b2", owner="lay_bag", text="0,1 span 2")
+    gridbag_add("lay_bag", lay_b1, 0, 0)
+    gridbag_add("lay_bag", lay_b2, 0, 1, colspan=2)
+    wrap_layout(name="lay_wrap", owner="lay_panel", expand=True, border=4)
+    for i in range(6):
+        badge(name=f"lay_w{i}", owner="lay_wrap", text=f"tag {i}")
+    spacer(name="lay_sp", owner="lay_panel", size=8)
+    collapsible(name="lay_col", owner="lay_panel", label="Collapsible details",
+                expanded=False, expand=True, border=4)
+    text(name="lay_col_t", owner="lay_col", text="Hidden until expanded", border=6)
+    accordion(name="lay_acc", owner="lay_panel", expand=True, border=4)
+    _acc1 = accordion_add("lay_acc", "Account")
+    text(name="lay_acc1_t", owner=_acc1, text="Account settings here", border=6)
+    _acc2 = accordion_add("lay_acc", "Billing", expanded=False)
+    text(name="lay_acc2_t", owner=_acc2, text="Billing settings here", border=6)
+    listbook(name="lay_lb", owner="lay_panel", proportion=0, expand=True, border=4)
+    _lb1 = listbook_add(name="lay_lb_p1", owner="lay_lb", text="Page one")
+    text(name="lay_lb_t1", owner=_lb1, text="Listbook page 1", border=8)
+    _lb2 = listbook_add(name="lay_lb_p2", owner="lay_lb", text="Page two")
+    text(name="lay_lb_t2", owner=_lb2, text="Listbook page 2", border=8)
+    choicebook(name="lay_cb", owner="lay_panel", proportion=0, expand=True, border=4)
+    _cb1 = choicebook_add(name="lay_cb_p1", owner="lay_cb", text="Choice A")
+    text(name="lay_cb_t1", owner=_cb1, text="Choicebook page A", border=8)
+    _cb2 = choicebook_add(name="lay_cb_p2", owner="lay_cb", text="Choice B")
+    text(name="lay_cb_t2", owner=_cb2, text="Choicebook page B", border=8)
+
+    static_box(name="sb_controls", owner="wscroll", label="Controls", expand=True, border=4)
+    panel(name="ctl_panel", owner="sb_controls", orientation="vertical", expand=True, border=6)
+    box(name="ctl_row1", owner="ctl_panel", orientation="horizontal", expand=True, border=4)
+    toggle_button(name="ctl_toggle", owner="ctl_row1", text="Pin", value=False,
+                  on_toggle=lambda e: statusbar_set(
+                      "Main", f"Pinned: {get_prop('ctl_toggle', 'value')}", 1))
+    bitmap_button(name="ctl_bmp", owner="ctl_row1", art="information",
+                  tooltip="Bitmap button (stock art)",
+                  on_click=lambda e: alert("Bitmap button clicked"))
+    spin_double(name="ctl_spind", owner="ctl_row1", min_val=0.0, max_val=10.0,
+                value=1.5, inc=0.25, border=4)
+    radio_group(name="ctl_radio", owner="ctl_row1", choices=["Small", "Medium", "Large"],
+                default=1, orientation="horizontal", border=4)
+    box(name="ctl_row2", owner="ctl_panel", orientation="horizontal", expand=True, border=4)
+    listbox(name="ctl_lb", owner="ctl_row2", items=["one", "two", "three"], border=4,
+            on_select=lambda e: statusbar_set(
+                "Main", f"Listbox: {get_prop('ctl_lb', 'value')}", 1))
+    check_listbox(name="ctl_clb", owner="ctl_row2", items=["salt", "pepper", "oregano"],
+                  border=4,
+                  on_change=lambda e: statusbar_set(
+                      "Main", f"Checked: {check_listbox_checked('ctl_clb')}", 1))
+    box(name="ctl_row3", owner="ctl_panel", orientation="horizontal", expand=True, border=4)
+    listctrl(name="ctl_lc", owner="ctl_row3", columns=["File", "Size"],
+             proportion=1, expand=True, border=4,
+             on_select=lambda e: statusbar_set("Main", "listctrl select", 1))
+    listctrl_add("ctl_lc", ["a.txt", "12 KB"])
+    listctrl_add("ctl_lc", ["b.log", "3 KB"])
+    treeview_checkable(name="ctl_tree", owner="ctl_row3", proportion=1, expand=True,
+                       border=4, on_check=lambda item: statusbar_set(
+                           "Main", "tree check toggled", 1))
+    tree_add("ctl_tree", owner="", item_name="ctl_tree_i1", text="task A")
+    tree_add("ctl_tree", owner="", item_name="ctl_tree_i2", text="task B")
+    tree_set_checked("ctl_tree", "ctl_tree_i1", True)
+    box(name="ctl_row4", owner="ctl_panel", orientation="horizontal", expand=True, border=4)
+    if _HAS_DATAVIEW:
+        treelist(name="ctl_tl", owner="ctl_row4", columns=["Name", "Kind"],
+                 proportion=1, expand=True, border=4)
+        _tl_r = treelist_add("ctl_tl", item_name="ctl_tl_r", text="root")
+        treelist_add("ctl_tl", parent_item="ctl_tl_r", text="child.txt")
+    dirpicker(name="ctl_dir", owner="ctl_row4", border=4)
+    box(name="ctl_row5", owner="ctl_panel", orientation="horizontal", expand=True, border=4)
+    datetime_picker(name="ctl_dt", owner="ctl_row5", border=4)
+    date_range_picker(name="ctl_range", owner="ctl_row5", border=4)
+    button(name="ctl_child", owner="ctl_panel", text="Open child window", border=6,
+           on_click=lambda e: child_window("win_child", "Main", title="Child window"))
 
     # ---- Lifecycle / geometry persistence --------------------------------
     on_close(lambda: (window_save_geometry("Main"),
@@ -8613,8 +9495,6 @@ def _demo_wizard():
         alert("Wizard completed!", alert_type="info")
 
 
-if __name__ == "__main__":
-    _demo()
 
 # PATCHED: _RatingEvent is defined once, not per click.
 class _RatingEvent:
@@ -8770,3 +9650,5 @@ try:
     _install_set_prop_refresh()
 except Exception:
     pass
+if __name__ == "__main__":
+    _demo()
