@@ -6181,12 +6181,34 @@ def image(name: str, owner: str = "", path: str = "",
         bmp = wx.Bitmap(path, wx.BITMAP_TYPE_ANY)
         if scale and bmp.IsOk():
             img = bmp.ConvertToImage()
-            img.Rescale(int(bmp.GetWidth() * scale), int(bmp.GetHeight() * scale),
-                        wx.IMAGE_QUALITY_HIGH)
-            bmp = wx.Bitmap(img)
+            if img.IsOk() and bmp.GetWidth() > 0 and bmp.GetHeight() > 0:
+                img.Rescale(max(1, int(bmp.GetWidth() * scale)),
+                            max(1, int(bmp.GetHeight() * scale)),
+                            wx.IMAGE_QUALITY_HIGH)
+                bmp = wx.Bitmap(img)
     w = wx.StaticBitmap(parent, bitmap=bmp)
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
+
+
+def _viewer_image_from_path(path: str) -> wx.Image:
+    """Decode an image file to a wx.Image, trying the platform-independent
+    wx.Image loader first and the wx.Bitmap fallback second. Returns an
+    invalid wx.Image (never raises) if the file is missing or undecodable."""
+    if path and os.path.exists(path):
+        try:
+            img = wx.Image(path)
+            if img.IsOk():
+                return img
+        except Exception:
+            pass
+        try:
+            img = wx.Bitmap(path, wx.BITMAP_TYPE_ANY).ConvertToImage()
+            if img.IsOk():
+                return img
+        except Exception:
+            pass
+    return wx.NullImage
 
 
 def image_viewer(name: str, owner: str = "", path: str = "",
@@ -6200,13 +6222,18 @@ def image_viewer(name: str, owner: str = "", path: str = "",
     sz = wx.BoxSizer(wx.VERTICAL)
     p.SetSizer(sz)
     p.SetupScrolling(scroll_x=True, scroll_y=True)
-    bmp = wx.Bitmap(path, wx.BITMAP_TYPE_ANY) if path and os.path.exists(path) \
-        else wx.NullBitmap
+    orig = _viewer_image_from_path(path)
+    bmp = wx.Bitmap(orig) if orig.IsOk() else wx.NullBitmap
     img = wx.StaticBitmap(p, bitmap=bmp)
     sz.Add(img, 0, wx.ALIGN_CENTER)
+    # A ScrolledPanel collapses to height 0 when placed (even with
+    # proportion=1) in a scrolled parent whose other children overflow it,
+    # so give the viewer an explicit, content-aware minimum height.
+    _min_h = min(orig.GetHeight(), 300) if orig.IsOk() else 120
+    p.SetMinSize((-1, max(80, _min_h)))
     _engine.widgets[name] = p
     _engine.widgets[name + ".__img"] = img
-    _engine.widgets[name + ".__orig"] = bmp
+    _engine.widgets[name + ".__orig"] = orig
     _engine.widgets[name + ".__zoom"] = 1.0
 
     def _on_wheel(evt):
@@ -6219,55 +6246,68 @@ def image_viewer(name: str, owner: str = "", path: str = "",
 
 
 def image_viewer_load(name: str, path: str) -> bool:
-    bmp = wx.Bitmap(path, wx.BITMAP_TYPE_ANY) if path and os.path.exists(path) \
-        else wx.NullBitmap
-    if not bmp.IsOk():
+    orig = _viewer_image_from_path(path)
+    if not orig.IsOk():
         return False
-    _engine.widgets[name + ".__orig"] = bmp
+    _engine.widgets[name + ".__orig"] = orig
     _engine.widgets[name + ".__zoom"] = 1.0
     img = _engine.widgets.get(name + ".__img")
     if isinstance(img, wx.StaticBitmap):
-        img.SetBitmap(bmp)
+        img.SetBitmap(wx.Bitmap(orig))
         img.GetParent().Layout()
         return True
     return False
 
 
 def image_viewer_zoom(name: str, factor: float) -> bool:
-    bmp = _engine.widgets.get(name + ".__orig")
+    orig = _engine.widgets.get(name + ".__orig")
     img = _engine.widgets.get(name + ".__img")
-    if not (isinstance(bmp, wx.Bitmap) and bmp.IsOk() and isinstance(img, wx.StaticBitmap)):
+    if not (isinstance(orig, wx.Image) and orig.IsOk() and isinstance(img, wx.StaticBitmap)):
         return False
     zoom = _engine.widgets.get(name + ".__zoom", 1.0) * factor
     zoom = max(0.1, min(10.0, zoom))
     _engine.widgets[name + ".__zoom"] = zoom
-    wi = wx.Image(bmp.ConvertToImage())
-    nw = max(1, int(bmp.GetWidth() * zoom))
-    nh = max(1, int(bmp.GetHeight() * zoom))
-    wi.Rescale(nw, nh, wx.IMAGE_QUALITY_HIGH)
-    img.SetBitmap(wx.Bitmap(wi))
+    nw = max(1, int(orig.GetWidth() * zoom))
+    nh = max(1, int(orig.GetHeight() * zoom))
+    try:
+        wi = wx.Image(orig)
+        wi.Rescale(nw, nh, wx.IMAGE_QUALITY_HIGH)
+        if not wi.IsOk():
+            return False
+        bmp = wx.Bitmap(wi)
+        if not bmp.IsOk():
+            return False
+    except Exception:
+        return False
+    img.SetBitmap(bmp)
     img.GetParent().Layout()
     return True
 
 
 def image_viewer_fit(name: str) -> bool:
-    bmp = _engine.widgets.get(name + ".__orig")
+    orig = _engine.widgets.get(name + ".__orig")
     img = _engine.widgets.get(name + ".__img")
     panel = _engine.widgets.get(name)
-    if not (isinstance(bmp, wx.Bitmap) and bmp.IsOk() and isinstance(img, wx.StaticBitmap)):
+    if not (isinstance(orig, wx.Image) and orig.IsOk() and isinstance(img, wx.StaticBitmap)):
         return False
     avail = panel.GetClientSize()
     if avail.width <= 0 or avail.height <= 0:
         return False
-    fx = avail.width / bmp.GetWidth()
-    fy = avail.height / bmp.GetHeight()
-    factor = min(fx, fy)
+    factor = min(avail.width / orig.GetWidth(), avail.height / orig.GetHeight())
     _engine.widgets[name + ".__zoom"] = factor
-    wi = wx.Image(bmp.ConvertToImage())
-    wi.Rescale(max(1, int(bmp.GetWidth() * factor)),
-               max(1, int(bmp.GetHeight() * factor)),
-               wx.IMAGE_QUALITY_HIGH)
-    img.SetBitmap(wx.Bitmap(wi))
+    try:
+        wi = wx.Image(orig)
+        wi.Rescale(max(1, int(orig.GetWidth() * factor)),
+                   max(1, int(orig.GetHeight() * factor)),
+                   wx.IMAGE_QUALITY_HIGH)
+        if not wi.IsOk():
+            return False
+        bmp = wx.Bitmap(wi)
+        if not bmp.IsOk():
+            return False
+    except Exception:
+        return False
+    img.SetBitmap(bmp)
     panel.Layout()
     return True
 
@@ -8816,24 +8856,31 @@ def _demo():
     panel_scrolled(name="docs_scroll", owner="tab_docs", proportion=1, expand=True, border=8)
     heading(name="docs_h", owner="docs_scroll", text="Rich text, code editor, viewers", level=2)
     text(name="docs_lbl_rt", owner="docs_scroll", text="Rich text", bold=True, border=4)
-    richtext(name="rt", owner="docs_scroll", value="Rich text control.\n",
-             proportion=0, expand=True, border=4)
-    richtext_append("rt", "Appended bold line.\n", bold=True)
+    richtext(name="rt", owner="docs_scroll",
+             value="Rich text control.\nFormatting: ",
+             proportion=1, expand=True, border=4)
+    richtext_append("rt", "bold", bold=True)
+    richtext_append("rt", ", ")
+    richtext_append("rt", "italic", italic=True)
+    richtext_append("rt", ", ")
+    richtext_append("rt", "and coloured", color="#2563eb")
+    richtext_append("rt", " text.\n")
     text(name="docs_lbl_ed", owner="docs_scroll", text="Code editor (Scintilla)", bold=True, border=4)
     editor(name="ed", owner="docs_scroll",
-           value="def hello():\n    return 'world'\n",
-           language="python", proportion=0, expand=True, border=4)
+           value="def hello():\n    return 'world'\n\n\n",
+           language="python", theme="light", proportion=1, expand=True, border=4)
     text(name="docs_lbl_md", owner="docs_scroll", text="Markdown viewer (read-only)",
          bold=True, border=4)
     markdown_viewer(name="md_view", owner="docs_scroll",
-                    text="# Read-only\n\nRendered **markdown**, no editor.\n",
-                    proportion=0, expand=True, border=4)
+                    text="# Read-only\n\nRendered **markdown**, no editor.\n\n"
+                         "- item one\n- item two\n",
+                    proportion=1, expand=True, border=4)
     if _HAS_WEBVIEW:
         text(name="docs_lbl_wv", owner="docs_scroll", text="WebView (modern engine)",
              bold=True, border=4)
         webview(name="wv", owner="docs_scroll",
                 html="<h3>WebView</h3><p>Modern Chromium/WebKit engine.</p>",
-                proportion=0, expand=True, border=4)
+                proportion=1, expand=True, border=4)
 
     # === Tab 4c: Media / graphics ========================================
     tabview_add(name="tab_media", owner="tabs", text="Media")
@@ -8853,7 +8900,7 @@ def _demo():
     text(name="media_lbl_imgv", owner="media_scroll", text="Image viewer (wheel = zoom)",
          bold=True, border=4)
     image_viewer(name="imgv", owner="media_scroll", path=assets.get("photo", ""),
-                 proportion=0, expand=True, border=6)
+                 proportion=1, expand=True, border=6)
     text(name="media_lbl_anim", owner="media_scroll", text="Animated image", bold=True, border=4)
     animated_image(name="anim", owner="media_scroll", path=assets.get("photo", ""),
                    play=False, border=6)

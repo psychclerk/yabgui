@@ -226,7 +226,60 @@ def demo_run():
     assert g.widget_get("sh_grid") is not None    # grid_ctrl tab built
     assert g.grid_ctrl_count("sheet") == (10, 6)
     assert g.sheet_get("sheet", "B2") == "150", g.sheet_get("sheet", "B2")
-check("full _demo() builds and runs (incl. phone row, sheets)", demo_run)
+    # docs tab controls must have real heights (no collapsed strips);
+    # inactive notebook pages are not laid out, so select each tab first
+    g.tabview_select("tabs", "Docs")
+    def _check_docs():
+        for n in ("rt", "ed", "md_view"):
+            h = g.widget_get(n).GetSize().GetHeight()
+            assert h >= 100, f"{n} height={h}"
+        bmp0 = g.widget_get("imgv.__img").GetBitmap()
+        assert g.image_viewer_zoom("imgv", 1.5) is True
+        bmp1 = g.widget_get("imgv.__img").GetBitmap()
+        assert (bmp1.GetWidth(), bmp1.GetHeight()) != (bmp0.GetWidth(), bmp0.GetHeight())
+        g.tabview_select("tabs", "Media")
+        g.after(200, _check_media)
+
+    def _check_media():
+        assert g.image_viewer_fit("imgv") is True
+        assert g.image_viewer_zoom_to("imgv", 2.0) is True
+        g.quit_app()
+
+    g.after(200, _check_docs)
+    import wx as _wx
+    _wx.GetApp().MainLoop()
+    # image viewer zoom must work and must not crash
+    bmp0 = g.widget_get("imgv.__img").GetBitmap()
+    assert g.image_viewer_zoom("imgv", 1.5) is True
+    bmp1 = g.widget_get("imgv.__img").GetBitmap()
+    assert (bmp1.GetWidth(), bmp1.GetHeight()) != (bmp0.GetWidth(), bmp0.GetHeight())
+    assert g.image_viewer_fit("imgv") is True
+    assert g.image_viewer_zoom_to("imgv", 2.0) is True
+check("full _demo() builds and runs (docs sizes, image zoom)", demo_run)
+
+def image_viewer_guards():
+    g.window_open(name="ImgWin", title="Images", size=(400, 300))
+    g.image_viewer(name="iv_bad", owner="ImgWin", path="", proportion=1, expand=True)
+    assert g.image_viewer_zoom("iv_bad", 1.5) is False
+    assert g.image_viewer_fit("iv_bad") is False
+    assert g.image_viewer_load("iv_bad", "does_not_exist.png") is False
+    import tempfile
+    fd, p = tempfile.mkstemp(suffix=".png"); os.close(fd)
+    os.remove(p)
+    g._demo_assets = None  # not needed here; draw via canvas-style bitmap
+    import wx
+    bmp = wx.Bitmap(120, 80)
+    dc = wx.MemoryDC(bmp)
+    dc.SetBackground(wx.Brush(wx.Colour(10, 200, 90)))
+    dc.Clear()
+    dc.SelectObject(wx.NullBitmap)
+    assert bmp.SaveFile(p, wx.BITMAP_TYPE_PNG)
+    assert g.image_viewer_load("iv_bad", p) is True
+    assert g.image_viewer_zoom("iv_bad", 2.0) is True
+    b = g.widget_get("iv_bad.__img").GetBitmap()
+    assert (b.GetWidth(), b.GetHeight()) == (240, 160), (b.GetWidth(), b.GetHeight())
+    os.remove(p)
+check("image_viewer zoom/load/fit guards", image_viewer_guards)
 
 def spreadsheet_checks():
     g.window_open(name="SheetWin", title="Sheets", size=(600, 300))
