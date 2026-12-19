@@ -274,8 +274,13 @@ SUB ApplyLanguage(N)
         RETURN
     END IF
     State["langlabel"] = Label
-    G.editor_set_language(Ed, State["plugins"][Label]["lang"])
-    G.statusbar_set("win", "Language: ${Label}", 0)
+    TRY
+        G.editor_set_language(Ed, State["plugins"][Label]["lang"])
+        G.statusbar_set("win", "Language: ${Label}", 0)
+    CATCH Err
+        PRINT("Notepad Pro: highlighting failed: " + string(Err))
+        G.alert("Syntax highlighting is unavailable:\n${Err}", "Highlighting", "warning")
+    END TRY
 END SUB
 
 SUB ApplyLanguageAll()
@@ -765,7 +770,8 @@ G.statusbar("win", 3, [-1, 150, 240], "Ready")
 G.splitter("main", "win", orientation="horizontal", proportion=1, expand=true)
 G.splitter_add("editpane", "main", orientation="vertical")
 G.splitter_add("navpane", "main", orientation="vertical")
-G.splitter_split("main", -190, mode="vertical")
+WinW = G.window_get("win", "size")[0]
+G.splitter_split("main", int(WinW * 0.85), mode="vertical")
 
 G.heading("nav_title", owner="navpane", text="Function Navigator", level=3, border=8)
 G.searchbox("navsearch", owner="navpane",
