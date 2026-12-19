@@ -456,6 +456,23 @@ def editor_language_check():
     g.window_close("LangWin")
 check("editor_set_language pylua/text + tracking", editor_language_check)
 
+def editor_gutter_check():
+    g.window_open(name="GutWin", title="Gutter")
+    ed = g.editor(name="gut_ed", owner="GutWin", value="a\nb\nc")
+    assert ed is not None
+    assert g.editor_set_linenums("gut_ed", False) is True
+    assert g.editor_set_linenums("gut_ed", True) is True
+    assert g.editor_set_fold("gut_ed", True) is True
+    assert g.editor_set_fold("gut_ed", False) is True
+    g.editor_set_breakpoints("gut_ed", True)
+    assert g.editor_breakpoints("gut_ed") == []
+    g.editor_toggle_breakpoint("gut_ed", 1)
+    assert g.editor_breakpoints("gut_ed") == [1]
+    g.editor_toggle_breakpoint("gut_ed", 1)
+    assert g.editor_breakpoints("gut_ed") == []
+    g.window_close("GutWin")
+check("editor gutters: linenums/fold/breakpoints", editor_gutter_check)
+
 
 
 fails = [r for r in results if r[1] == "FAIL"]
