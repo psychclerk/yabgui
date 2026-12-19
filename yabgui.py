@@ -1,9 +1,11 @@
 """
 yabgui.py - Professional Declarative GUI API for wxPython.
+
 A comprehensive, real-world-ready widget toolkit built on top of wxPython.
 Every widget is created declaratively by name and wired up with a uniform,
 string-based property and event system so you can build complete desktop
 applications without touching wx directly.
+
 Highlights
 ----------
 * Declarative widget creation with keyword args (name, text, owner, ...)
@@ -34,19 +36,24 @@ Highlights
 * Theme system (light / dark / custom) with one-call apply
 * App lifecycle hooks: on_start, on_close, on_idle
 * High-DPI aware; works on Windows / macOS / Linux
+
 Usage
 -----
     import yabgui as g
+
     g.window_open(name="Main", title="Demo", size=(900, 600))
     g.statusbar(owner="Main", fields=2)
     g.text(name="lbl", owner="Main", text="Hello", border=8)
     g.button(name="btn", owner="Main", text="Go", on_click=lambda e: g.alert("Hi"))
     g.run()
+
 See the bottom of this file for a much larger demo application that
 exercises most of the API.
 """
+
 from __future__ import annotations
 __version__ = "1.1.0"
+
 import json
 import os
 import re
@@ -59,6 +66,7 @@ import traceback
 import ctypes
 import functools
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+
 # --- wx -------------------------------------------------------------------
 import wx
 import wx.adv
@@ -67,6 +75,7 @@ import wx.grid
 import wx.html
 import wx.lib.scrolledpanel
 import wx.lib.splitter
+
 # Optional / platform-dependent sub-modules. Each is guarded so the module
 # still imports on a minimal wx build.
 try:
@@ -74,42 +83,51 @@ try:
     _HAS_AUI = True
 except Exception:  # pragma: no cover
     _HAS_AUI = False
+
 try:
     import wx.html2 as _html2  # modern WebView (Chromium / WebKit)
     _HAS_WEBVIEW = True
 except Exception:  # pragma: no cover
     _HAS_WEBVIEW = False
+
 try:
     import wx.dataview as _dataview  # TreeListCtrl / DataViewListCtrl
     _HAS_DATAVIEW = True
 except Exception:  # pragma: no cover
     _HAS_DATAVIEW = False
+
 try:
     import wx.propgrid as _propgrid  # PropertyGrid
     _HAS_PROPGRID = True
 except Exception:  # pragma: no cover
     _HAS_PROPGRID = False
+
 try:
     import markdown as _markdown  # pip install markdown
     _HAS_MARKDOWN = True
 except Exception:  # pragma: no cover
     _HAS_MARKDOWN = False
+
 try:
     import wx.lib.agw.buttonpanel as _buttonpanel  # noqa: F401
-
     _HAS_BUTTONPANEL = True
 except Exception:  # pragma: no cover
     _HAS_BUTTONPANEL = False
+
 try:
     import wx.stc as _stc  # Scintilla code editor (StyledTextCtrl)
     _HAS_STC = True
 except Exception:  # pragma: no cover
     _HAS_STC = False
+
+
 # ==============================================================================
 # Engine
 # ==============================================================================
+
 class _Engine:
     """Global application registry. One instance lives at module scope."""
+
     def __init__(self) -> None:
         self.app: Optional[wx.App] = None
         self.frames: Dict[str, wx.Frame] = {}
@@ -142,6 +160,7 @@ class _Engine:
         self._idle_bound = False
         self._next_timer_id = 1000
         self._image_lists: Dict[str, wx.ImageList] = {}
+
     # ---------------------------------------------------------------- app
     def ensure_app(self) -> wx.App:
         if self.app is None:
@@ -154,10 +173,12 @@ class _Engine:
         except Exception:
             pass
         return self.app
+
     def _bind_idle(self) -> None:
         if self._idle_bound or self.app is None:
             return
         self._idle_bound = True
+
         def _idle(evt: wx.IdleEvent) -> None:
             for fn in list(self.on_idle):
                 try:
@@ -166,7 +187,9 @@ class _Engine:
                     traceback.print_exc()
             if self.on_idle:
                 evt.RequestMore()
+
         self.app.Bind(wx.EVT_IDLE, _idle)
+
     def fire_on_close(self) -> None:
         if getattr(self, "_close_fired", False):
             return
@@ -176,7 +199,11 @@ class _Engine:
                 fn()
             except Exception:
                 traceback.print_exc()
+
+
 _engine = _Engine()
+
+
 def _setup_dpi() -> None:
     if sys.platform != "win32":
         return
@@ -187,9 +214,12 @@ def _setup_dpi() -> None:
             ctypes.windll.user32.SetProcessDPIAware()
         except Exception:
             pass
+
+
 # ==============================================================================
 # Event map
 # ==============================================================================
+
 EVENT_MAP: Dict[str, Any] = {
     # buttons / toggles
     "buttonclick": wx.EVT_BUTTON,
@@ -311,9 +341,12 @@ EVENT_MAP: Dict[str, Any] = {
     # custom app event
     "user": wx.PyEventBinder(wx.NewEventType(), 1),
 }
+
+
 # ==============================================================================
 # Helpers
 # ==============================================================================
+
 def _resolve_flags(expand: bool = False, align: Optional[str] = None,
                    fixed: bool = False) -> int:
     flags = 0
@@ -336,6 +369,8 @@ def _resolve_flags(expand: bool = False, align: Optional[str] = None,
         }
         flags |= m.get(align.lower(), 0)
     return flags
+
+
 def _sizer_is_horizontal(sizer) -> bool:
     """True if ``sizer`` lays its children out left-to-right (a horizontal
     BoxSizer / StaticBoxSizer). Falls back to False (vertical) for grid/flex
@@ -344,16 +379,20 @@ def _sizer_is_horizontal(sizer) -> bool:
         return int(getattr(sizer, "Orientation", wx.VERTICAL)) == int(wx.HORIZONTAL)
     except Exception:
         return False
+
+
 def _add_widget(widget: Union[wx.Window, wx.Sizer], owner: str, proportion: int = 0,
                 expand: bool = False, border: int = 0,
                 align: Optional[str] = None, fixed: bool = False,
                 padx: Optional[int] = None, pady: Optional[int] = None) -> Union[wx.Window, wx.Sizer]:
     """Add ``widget`` to its owner's sizer.
+
     External padding is per-axis and Tkinter-flavoured: ``padx`` is the
     left/right margin, ``pady`` the top/bottom margin. Either overrides
     ``border`` for its own axis; ``border`` alone is uniform (all four sides).
     So ``border=6`` == ``padx=6, pady=6``, while ``padx=10, pady=4`` gives
     10px horizontal and 4px vertical.
+
     wx's ``sizer.Add`` takes a single border value applied to whichever sides
     are named in the flags, so the equal case is one ``Add`` with ``wx.ALL``.
     The unequal case cannot be done in one ``Add`` -- it is realised with a
@@ -408,6 +447,8 @@ def _add_widget(widget: Union[wx.Window, wx.Sizer], owner: str, proportion: int 
         sizer.Add(wrap, proportion, base | ((wx.TOP | wx.BOTTOM) if vy else 0), vy)
     _layout_parent(sizer, widget)
     return widget
+
+
 def _layout_parent(sizer: wx.Sizer, widget: Any) -> None:
     try:
         # PATCHED: layout the parent, not the child. Layouting
@@ -431,9 +472,13 @@ def _layout_parent(sizer: wx.Sizer, widget: Any) -> None:
             wx.CallAfter(_autofit_tracked, _top)
     except Exception:
         pass
+
+
 # --- DPI scaling + liveness + arity-safe callback (ported from pybasic_gui) --
+
 def _scale(value: Any) -> Any:
     """DPI-scale a single integer pixel value.
+
     Returns ``value`` unchanged for None/non-numeric inputs so callers can
     pass through optional sizes safely. On non-HiDPI displays the scale
     factor is 1.0 and the value is returned as-is (the int is preserved).
@@ -454,6 +499,8 @@ def _scale(value: Any) -> Any:
     if factor in (None, 0):
         factor = 1.0
     return int(round(f * factor))
+
+
 def _is_alive(w: Any) -> bool:
     """Best-effort liveness probe for a wx object whose C++ peer may have been
     destroyed (closed window, removed tab, ...). Calls a cheap no-op method
@@ -477,8 +524,11 @@ def _is_alive(w: Any) -> bool:
         return True
     except (RuntimeError, AttributeError):
         return False
+
+
 def _accepted_positional(cb: Callable) -> int:
     """Max number of positional args ``cb`` will accept, or -1 for *args.
+
     Handles plain callables, bound methods, functools.partial, lambdas, and
     pybasic FUNCTION/SUB objects which expose ``.params`` / ``.star_param``.
     """
@@ -502,9 +552,12 @@ def _accepted_positional(cb: Callable) -> int:
     except (TypeError, ValueError):
         # builtins / C callables we can't introspect -- assume 1 arg (event)
         return 1
+
+
 def _safe_callback(cb: Callable, *args) -> Any:
     """Invoke ``cb`` with trailing args trimmed to its accepted arity, fully
     exception-isolated so a handler error never crashes wx.
+
     wx event handlers are always called with ``(event,)`` (or ``(widget,
     event)`` for some helpers), but pybasic SUB/FUNCTION callbacks are usually
     zero-arg. Calling such a handler with the raw wx args raises TypeError and
@@ -520,8 +573,11 @@ def _safe_callback(cb: Callable, *args) -> Any:
     except Exception:
         traceback.print_exc()
         return None
+
+
 def _wrap_cb(cb: Callable) -> Optional[Callable]:
     """Return a wx-callable wrapper around ``cb``.
+
     ``_safe_callback(cb)`` *invokes* the callback (it is for direct, manual
     calls, e.g. canvas click handlers). Using it at ``widget.Bind(evt, ...)``
     is a bug: it runs the handler once at bind time and binds the (None) return
@@ -535,10 +591,14 @@ def _wrap_cb(cb: Callable) -> Optional[Callable]:
     if cb is None:
         return None
     return lambda *a: _safe_callback(cb, *a)
+
+
 def _create_view(parent: wx.Window, name: str, sizer: wx.Sizer) -> None:
     parent.SetSizer(sizer)
     _engine.views[name] = parent
     _engine.sizers[name] = sizer
+
+
 def _get_frame_for(owner: str) -> Optional[wx.Frame]:
     if owner in _engine.frames:
         return _engine.frames[owner]
@@ -551,6 +611,8 @@ def _get_frame_for(owner: str) -> Optional[wx.Frame]:
     if not owner and _engine.frames:
         return next(iter(_engine.frames.values()))
     return None
+
+
 def _wx_colour(value: Any) -> wx.Colour:
     if isinstance(value, wx.Colour):
         return value
@@ -560,6 +622,8 @@ def _wx_colour(value: Any) -> wx.Colour:
     if isinstance(value, str):
         return wx.Colour(value)
     return wx.NullColour
+
+
 def _wx_font(value: Any) -> wx.Font:
     if isinstance(value, wx.Font):
         return value
@@ -573,6 +637,8 @@ def _wx_font(value: Any) -> wx.Font:
     if isinstance(value, int):
         return wx.Font(value, wx.FONTFAMILY_DEFAULT, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
     return wx.NullFont
+
+
 def _parse_date(value: Any) -> wx.DateTime:
     dt = wx.DateTime()
     if value is None or value == "":
@@ -607,12 +673,16 @@ def _parse_date(value: Any) -> wx.DateTime:
         pass
     dt.SetToCurrent()
     return dt
+
+
 def _load_json(path: str) -> Dict[str, Any]:
     try:
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return {}
+
+
 def _save_json(path: str, data: Dict[str, Any]) -> bool:
     try:
         with open(path, "w", encoding="utf-8") as f:
@@ -620,8 +690,12 @@ def _save_json(path: str, data: Dict[str, Any]) -> bool:
         return True
     except Exception:
         return False
+
+
 def _new_id() -> int:
     return int(wx.NewIdRef())
+
+
 def _bmp_from_path(path: str, size: Optional[Tuple[int, int]] = None) -> wx.Bitmap:
     if path and os.path.exists(path):
         try:
@@ -634,8 +708,11 @@ def _bmp_from_path(path: str, size: Optional[Tuple[int, int]] = None) -> wx.Bitm
         except Exception:
             pass
     return wx.NullBitmap
+
+
 def _art_bitmap(kind: str, size: Tuple[int, int] = (16, 16)) -> wx.Bitmap:
     """Resolve a friendly bitmap-kind name to a stock wx ArtProvider bitmap.
+
     Every art id is resolved through ``getattr`` so that a constant which is
     not present on a given wx build (``ART_REMOVE``, ``ART_EDIT``, ``ART_ADD``,
     ``ART_PRINT_PREVIEW`` are not universal) degrades gracefully instead of
@@ -644,6 +721,7 @@ def _art_bitmap(kind: str, size: Tuple[int, int] = (16, 16)) -> wx.Bitmap:
     def _art(name: str):
         """Return the wx.ART_* constant by name, or None if absent on this build."""
         return getattr(wx, name, None)
+
     art_map = {
         "execute": _art("ART_EXECUTABLE_FILE"), "run": _art("ART_EXECUTABLE_FILE"),
         "stop": _art("ART_QUIT"), "open": _art("ART_FILE_OPEN"),
@@ -687,6 +765,8 @@ def _art_bitmap(kind: str, size: Tuple[int, int] = (16, 16)) -> wx.Bitmap:
     if bmp is None or not getattr(bmp, "IsOk", lambda: False)():
         return _draw_colour_swatch("#cccccc", size)
     return bmp
+
+
 def _draw_colour_swatch(colour: Any, size: Tuple[int, int] = (16, 16)) -> wx.Bitmap:
     """Render a small solid-colour bitmap (for LED lights, swatches)."""
     bmp = wx.Bitmap(size[0], size[1])
@@ -695,6 +775,8 @@ def _draw_colour_swatch(colour: Any, size: Tuple[int, int] = (16, 16)) -> wx.Bit
     dc.Clear()
     dc.SelectObject(wx.NullBitmap)
     return bmp
+
+
 def _accent_bitmap(shape: str = "circle", colour: Any = "#22c55e",
                    size: Tuple[int, int] = (14, 14)) -> wx.Bitmap:
     """Draw a small status light (circle / square / triangle)."""
@@ -714,17 +796,26 @@ def _accent_bitmap(shape: str = "circle", colour: Any = "#22c55e",
         dc.DrawCircle(w // 2, h // 2, min(w, h) // 2 - 1)
     dc.SelectObject(wx.NullBitmap)
     return bmp
+
+
 # ---- Markdown conversion ----------------------------------------------------
+
 _MD_ESCAPE_RE = re.compile(r'([\\`*_{}\[\]()#+\-.!~|<>])')
+
+
 def _md_escape(text: str) -> str:
     return _html.escape(text, quote=True)
+
+
 def _md_inline(text: str) -> str:
     """Render inline markdown (bold, italic, code, links, strikethrough)."""
     # code spans first so their contents aren't mangled
     placeholders: List[str] = []
+
     def _stash_code(m: "re.Match[str]") -> str:
         placeholders.append(m.group(1))
         return f"\x00{len(placeholders) - 1}\x00"
+
     text = re.sub(r'`([^`]+)`', _stash_code, text)
     text = _md_escape(text)
     # images: ![alt](src "title")
@@ -752,8 +843,11 @@ def _md_inline(text: str) -> str:
     text = re.sub(r'\x00(\d+)\x00',
                   lambda m: f'<code>{placeholders[int(m.group(1))]}</code>', text)
     return text
+
+
 def _md_to_html(text: str) -> str:
     """Convert CommonMark-ish markdown to an HTML string.
+
     Uses the ``markdown`` package when available (full GFM + tables + fenced
     code). Falls back to a compact built-in renderer otherwise so the feature
     works with no extra dependencies.
@@ -768,6 +862,7 @@ def _md_to_html(text: str) -> str:
             )
         except Exception:
             pass
+
     # ---- built-in fallback renderer -------------------------------------
     lines = text.replace("\r\n", "\n").split("\n")
     out: List[str] = []
@@ -776,12 +871,15 @@ def _md_to_html(text: str) -> str:
     in_code = False
     code_lang = ""
     list_stack: List[str] = []  # "ul"/"ol"
+
     def close_lists() -> None:
         while list_stack:
             out.append(f"</{list_stack.pop()}>")
+
     while i < n:
         line = lines[i]
         stripped = line.strip()
+
         # fenced code blocks
         if stripped.startswith("```"):
             if in_code:
@@ -799,17 +897,20 @@ def _md_to_html(text: str) -> str:
             out.append(_md_escape(line))
             i += 1
             continue
+
         # horizontal rule
         if re.match(r'^(\*\*\*|---|___)\s*$', stripped):
             close_lists()
             out.append("<hr/>")
             i += 1
             continue
+
         # blank line ends paragraphs / lists
         if stripped == "":
             close_lists()
             i += 1
             continue
+
         # ATX headings
         m = re.match(r'^(#{1,6})\s+(.*)$', stripped)
         if m:
@@ -818,6 +919,7 @@ def _md_to_html(text: str) -> str:
             out.append(f"<h{level}>{_md_inline(m.group(2))}</h{level}>")
             i += 1
             continue
+
         # setext heading: === / ---
         if i + 1 < n and re.match(r'^=+\s*$', lines[i + 1].strip()) and stripped:
             close_lists()
@@ -830,6 +932,7 @@ def _md_to_html(text: str) -> str:
             out.append(f"<h2>{_md_inline(stripped)}</h2>")
             i += 2
             continue
+
         # blockquote
         m = re.match(r'^>\s?(.*)$', line)
         if m:
@@ -842,6 +945,7 @@ def _md_to_html(text: str) -> str:
             out.append("<blockquote>" + "<br/>".join(block) + "</blockquote>")
             i = j
             continue
+
         # unordered list
         m = re.match(r'^\s*[-*+]\s+(.*)$', line)
         if m:
@@ -852,6 +956,7 @@ def _md_to_html(text: str) -> str:
             out.append(f"<li>{_md_inline(m.group(1))}</li>")
             i += 1
             continue
+
         # ordered list
         m = re.match(r'^\s*(\d+)\.\s+(.*)$', line)
         if m:
@@ -862,6 +967,7 @@ def _md_to_html(text: str) -> str:
             out.append(f"<li>{_md_inline(m.group(2))}</li>")
             i += 1
             continue
+
         # table (GFM-ish)
         if "|" in stripped and i + 1 < n and re.match(r'^[\s|:-]+$', lines[i + 1].strip()):
             close_lists()
@@ -891,28 +997,39 @@ def _md_to_html(text: str) -> str:
             out.append("</tbody></table>")
             i = j
             continue
+
         # normal paragraph line
         if not list_stack:
             out.append(f"<p>{_md_inline(stripped)}</p>")
         else:
             out.append(_md_inline(stripped) + "<br/>")
         i += 1
+
     if in_code:
         out.append("</code></pre>")
     close_lists()
     return "\n".join(out)
+
+
 # ==============================================================================
 # Application lifecycle
 # ==============================================================================
+
 def on_start(fn: Callable[[], None]) -> None:
     """Register a callback fired just before MainLoop starts."""
     _engine.on_start.append(fn)
+
+
 def on_close(fn: Callable[[], None]) -> None:
     """Register a callback fired when the app shuts down."""
     _engine.on_close.append(fn)
+
+
 def on_idle(fn: Callable[[], None]) -> None:
     """Register a callback fired on every idle event (use sparingly)."""
     _engine.on_idle.append(fn)
+
+
 def run() -> None:
     """Start the main loop. Fires on_start hooks and forces layout."""
     app = _engine.ensure_app()
@@ -929,10 +1046,14 @@ def run() -> None:
         app.MainLoop()
     finally:
         _engine.fire_on_close()
+
+
 def quit_app() -> None:
     """Stop the main loop gracefully."""
     if _engine.app:
         _engine.app.ExitMainLoop()
+
+
 def exit_app(code: int = 0) -> None:
     """Close all frames and exit the interpreter."""
     for fr in list(_engine.frames.values()):
@@ -944,6 +1065,8 @@ def exit_app(code: int = 0) -> None:
     if _engine.app:
         _engine.app.ExitMainLoop()
     sys.exit(code)
+
+
 def app_set_icon(path: str) -> bool:
     """Set the default icon for all top-level windows."""
     if not (path and os.path.exists(path)):
@@ -955,11 +1078,16 @@ def app_set_icon(path: str) -> bool:
         return True
     except Exception:
         return False
+
+
 def app_name() -> str:
     return _engine.app.GetAppName() if _engine.app else "yabgui"
+
+
 # ==============================================================================
 # Windows
 # ==============================================================================
+
 def _top_level_of(win):
     """Walk up from a window to its top-level frame (or None)."""
     top = win
@@ -969,6 +1097,8 @@ def _top_level_of(win):
     except Exception:
         return None
     return top
+
+
 def _autofit_frame(fr, grow_only: bool = True) -> bool:
     """Size a frame so its content fits (grow-only by default: a window
     already large enough is left alone; grow_only=False fits it exactly,
@@ -1002,6 +1132,8 @@ def _autofit_frame(fr, grow_only: bool = True) -> bool:
     except Exception:
         pass
     return True
+
+
 def _autofit_tracked(fr) -> bool:
     """Automatic refit for autofit=true frames: fit the window to its
     content both ways (grow when too small, shrink when the content
@@ -1017,6 +1149,8 @@ def _autofit_tracked(fr) -> bool:
         return _autofit_frame(fr, False)
     except Exception:
         return _autofit_frame(fr, True)
+
+
 def window_autofit(name: str, grow_only: bool = False) -> bool:
     """Autofit a window to the size of its GUI elements. By default the
     window is resized to fit its content exactly (grown when too small and
@@ -1028,6 +1162,8 @@ def window_autofit(name: str, grow_only: bool = False) -> bool:
     if fr is None:
         return False
     return _autofit_frame(fr, grow_only)
+
+
 def window_open(name: str, title: str = "", size: Tuple[int, int] = (800, 600),
                 pos: Optional[Tuple[int, int]] = None,
                 orientation: str = "vertical",
@@ -1078,6 +1214,8 @@ def window_open(name: str, title: str = "", size: Tuple[int, int] = (800, 600),
         frame.Bind(wx.EVT_CLOSE, _on_close)
     frame.Show()
     return name
+
+
 def child_window(name: str, owner: str, title: str = "",
                  size: Tuple[int, int] = (400, 300),
                  orientation: str = "vertical",
@@ -1098,23 +1236,33 @@ def child_window(name: str, owner: str, title: str = "",
         frame.Centre()
     frame.Show()
     return name
+
+
 def window_show(name: str) -> None:
     fr = _engine.frames.get(name)
     if fr:
         fr.Show()
         fr.Raise()
+
+
 def window_hide(name: str) -> None:
     fr = _engine.frames.get(name)
     if fr:
         fr.Hide()
+
+
 def window_close(name: str) -> None:
     fr = _engine.frames.get(name)
     if fr:
         fr.Close()
+
+
 def window_raise(name: str) -> None:
     fr = _engine.frames.get(name)
     if fr:
         fr.Raise()
+
+
 def window_set(name: str, prop: str, value: Any) -> bool:
     """Window-specific property setter (title, size, pos, icon, fullscreen, ...)."""
     fr = _engine.frames.get(name)
@@ -1155,6 +1303,8 @@ def window_set(name: str, prop: str, value: Any) -> bool:
         return True
     except Exception:
         return False
+
+
 def window_get(name: str, prop: str) -> Any:
     fr = _engine.frames.get(name)
     if not fr:
@@ -1182,6 +1332,8 @@ def window_get(name: str, prop: str) -> Any:
     except Exception:
         pass
     return None
+
+
 def window_save_geometry(name: str, path: str = "window_geometry.json") -> bool:
     """Persist window size/position/maximized state to disk."""
     fr = _engine.frames.get(name)
@@ -1192,6 +1344,8 @@ def window_save_geometry(name: str, path: str = "window_geometry.json") -> bool:
     data[name] = {"pos": list(pos), "size": list(size),
                   "maximized": fr.IsMaximized()}
     return _save_json(path, data)
+
+
 def window_restore_geometry(name: str, path: str = "window_geometry.json") -> bool:
     fr = _engine.frames.get(name)
     if not fr:
@@ -1207,9 +1361,12 @@ def window_restore_geometry(name: str, path: str = "window_geometry.json") -> bo
         return True
     except Exception:
         return False
+
+
 # ==============================================================================
 # Layout primitives
 # ==============================================================================
+
 def panel(name: str, owner: str = "", orientation: str = "vertical",
           proportion: int = 0, expand: bool = False, border: int = 0,
           align: Optional[str] = None, fixed: bool = False,
@@ -1230,12 +1387,16 @@ def panel(name: str, owner: str = "", orientation: str = "vertical",
     except Exception:
         pass
     return _add_widget(p, owner, proportion, expand, border, align, fixed, padx=padx, pady=pady)
+
+
 def box(name: str, owner: str = "", orientation: str = "vertical",
        proportion: int = 0, expand: bool = False, border: int = 0,
        align: Optional[str] = None, padx=None, pady=None) -> Optional[wx.Panel]:
     """Alias for panel() with a horizontal/vertical box sizer."""
     return panel(name, owner, orientation, proportion, expand, border, align,
                  padx=padx, pady=pady)
+
+
 def panel_scrolled(name, owner="", orientation="vertical",
                    proportion=1, expand=True, border=0, align=None,
                    fixed=False, rate=20, padx=None, pady=None):
@@ -1251,6 +1412,8 @@ def panel_scrolled(name, owner="", orientation="vertical",
     _engine.views[name] = p
     _engine.sizers[name] = sz
     return _add_widget(p, owner, proportion, expand, border, align, fixed, padx=padx, pady=pady)
+
+
 def grid_layout(name, owner="", rows=0, cols=2,
                 hgap=5, vgap=5, proportion=1, expand=True,
                 border=0, align=None, fixed=False, padx=None, pady=None):
@@ -1264,6 +1427,8 @@ def grid_layout(name, owner="", rows=0, cols=2,
     _engine.views[name] = p
     _engine.sizers[name] = sizer
     return _add_widget(p, owner, proportion, expand, border, align, fixed, padx=padx, pady=pady)
+
+
 def flex_grid(name, owner="", rows=0, cols=2, hgap=5, vgap=5,
               growable: Optional[Sequence[int]] = None,
               growable_rows: Optional[Sequence[int]] = None,
@@ -1284,6 +1449,8 @@ def flex_grid(name, owner="", rows=0, cols=2, hgap=5, vgap=5,
     _engine.views[name] = p
     _engine.sizers[name] = sizer
     return _add_widget(p, owner, proportion, expand, border, align, fixed, padx=padx, pady=pady)
+
+
 def gridbag(name, owner="", proportion=1, expand=True, border=0,
             align=None, fixed=False, padx=None, pady=None):
     """GridBagSizer panel - precise positioning via gridbag_add()."""
@@ -1296,6 +1463,8 @@ def gridbag(name, owner="", proportion=1, expand=True, border=0,
     _engine.views[name] = p
     _engine.sizers[name] = sizer
     return _add_widget(p, owner, proportion, expand, border, align, fixed, padx=padx, pady=pady)
+
+
 def gridbag_add(name: str, widget, row: int, col: int,
                 rowspan: int = 1, colspan: int = 1,
                 expand: bool = False, border: int = 0,
@@ -1323,6 +1492,8 @@ def gridbag_add(name: str, widget, row: int, col: int,
     except Exception:
         pass
     return widget
+
+
 def wrap_layout(name, owner="", orientation="horizontal",
                 proportion=1, expand=True, border=0, align=None, fixed=False, padx=None, pady=None):
     """Wrap sizer: items flow and wrap to next line when out of space."""
@@ -1338,6 +1509,8 @@ def wrap_layout(name, owner="", orientation="horizontal",
     _engine.views[name] = p
     _engine.sizers[name] = sizer
     return _add_widget(p, owner, proportion, expand, border, align, fixed, padx=padx, pady=pady)
+
+
 def static_box(name, owner="", label="", orientation="vertical",
                proportion=0, expand=False, border=0, align=None, fixed=False, padx=None, pady=None):
     """A panel framed by a titled static box (group box)."""
@@ -1356,11 +1529,15 @@ def static_box(name, owner="", label="", orientation="vertical",
     _engine.sizers[name] = sizer
     _add_widget(sizer, owner, proportion, expand, border, align, fixed, padx=padx, pady=pady)
     return box_outer
+
+
 def grid_add(name: str, widget_fn: Callable[..., Any], *args, **kwargs) -> Any:
     """Add a widget to a grid_layout at the next free cell."""
     kwargs.pop("owner", None)
     widget = widget_fn(*args, owner=name, **kwargs)
     return widget
+
+
 def splitter(name: str, owner: str = "", orientation: str = "horizontal",
              proportion: int = 1, expand: bool = True,
              min_pane: int = 50, border: int = 0, align: Optional[str] = None,
@@ -1379,6 +1556,8 @@ def splitter(name: str, owner: str = "", orientation: str = "horizontal",
     _engine.sizers[name] = None
     return _add_widget(sp, owner, proportion, expand, border, align, fixed,
                        padx=padx, pady=pady)
+
+
 def splitter_add(name: str, owner: str, orientation: str = "vertical") -> Optional[wx.Panel]:
     """Add a pane (a panel with its own sizer) to splitter `owner`; the pane
     itself is registered as `name` (cascading ownership)."""
@@ -1412,6 +1591,8 @@ def splitter_add(name: str, owner: str, orientation: str = "vertical") -> Option
     except Exception:
         pass
     return p
+
+
 def splitter_split(name: str, sash_position: int = 200,
                    mode: str = "vertical") -> None:
     sp = _engine.widgets.get(name)
@@ -1426,29 +1607,40 @@ def splitter_split(name: str, sash_position: int = 200,
                     sp.SplitHorizontally(w1, w2, sash_position)
         else:
             sp.SetSashPosition(sash_position)
+
+
 def splitter_sash(name: str, position: int) -> None:
     sp = _engine.widgets.get(name)
     if isinstance(sp, wx.SplitterWindow):
         sp.SetSashPosition(position)
+
+
 def splitter_unsplit(name: str) -> None:
     sp = _engine.widgets.get(name)
     if isinstance(sp, wx.SplitterWindow) and sp.IsSplit():
         sp.Unsplit()
+
+
 def spacer(name: str, owner: str, size: int = 10, proportion: int = 0) -> None:
     """Insert empty space into a sizer-based container."""
     sizer = _engine.sizers.get(owner)
     if not sizer:
         return
     sizer.AddSpacer(size)
+
+
 def stretch_spacer(owner: str, proportion: int = 1) -> None:
     """Insert a growing stretch spacer into a sizer-based container."""
     sizer = _engine.sizers.get(owner)
     if not sizer:
         return
     sizer.AddStretchSpacer(proportion)
+
+
 # ==============================================================================
 # Containers: notebook / listbook / choicebook / collapsible
 # ==============================================================================
+
 def tabview(name: str, owner: str = "", proportion: int = 1,
             expand: bool = True, border: int = 0,
             align: Optional[str] = None,
@@ -1462,6 +1654,8 @@ def tabview(name: str, owner: str = "", proportion: int = 1,
     nb = wx.Notebook(parent, style=styles.get(style.lower(), wx.NB_TOP))
     _engine.widgets[name] = nb
     return _add_widget(nb, owner, proportion, expand, border, align, padx=padx, pady=pady)
+
+
 def tabview_add(name: str, owner: str = "", text: str = "",
                 orientation: str = "vertical",
                 bitmap: Optional[str] = None) -> str:
@@ -1490,12 +1684,16 @@ def tabview_add(name: str, owner: str = "", text: str = "",
     except Exception:
         pass
     return name
+
+
 def tabview_remove(name: str, tab_index: int) -> bool:
     nb = _engine.widgets.get(name)
     if isinstance(nb, wx.Notebook) and 0 <= tab_index < nb.GetPageCount():
         nb.DeletePage(tab_index)
         return True
     return False
+
+
 def tabview_select(name: str, index_or_text) -> bool:
     nb = _engine.widgets.get(name)
     if not isinstance(nb, wx.Notebook):
@@ -1508,15 +1706,23 @@ def tabview_select(name: str, index_or_text) -> bool:
             nb.SetSelection(i)
             return True
     return False
+
+
 def tabview_count(name: str) -> int:
     nb = _engine.widgets.get(name)
     return nb.GetPageCount() if isinstance(nb, wx.Notebook) else 0
+
+
 def tabview_current(name: str) -> int:
     nb = _engine.widgets.get(name)
     return nb.GetSelection() if isinstance(nb, wx.Notebook) else -1
+
+
 def tabview_text(name: str, index: int) -> str:
     nb = _engine.widgets.get(name)
     return nb.GetPageText(index) if isinstance(nb, wx.Notebook) else ""
+
+
 def tabview_set_text(name: str, index: int, text: str) -> bool:
     """Rename the tab at `index` (e.g. to show a modified marker)."""
     nb = _engine.widgets.get(name)
@@ -1527,6 +1733,8 @@ def tabview_set_text(name: str, index: int, text: str) -> bool:
         except Exception:
             return False
     return False
+
+
 def listbook(name: str, owner: str = "", proportion: int = 1,
              expand: bool = True, border: int = 0, padx=None, pady=None) -> Optional[Any]:
     """Notebook variant that shows page list on the left (iconic on some OS)."""
@@ -1536,6 +1744,8 @@ def listbook(name: str, owner: str = "", proportion: int = 1,
     nb = wx.Listbook(parent, style=wx.LB_LEFT)
     _engine.widgets[name] = nb
     return _add_widget(nb, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def choicebook(name: str, owner: str = "", proportion: int = 1,
                expand: bool = True, border: int = 0, padx=None, pady=None) -> Optional[Any]:
     """Notebook variant where pages are chosen from a drop-down."""
@@ -1545,6 +1755,8 @@ def choicebook(name: str, owner: str = "", proportion: int = 1,
     nb = wx.Choicebook(parent)
     _engine.widgets[name] = nb
     return _add_widget(nb, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def collapsible(name, owner="", label="Details",
                 expanded=True, proportion=0, expand=False,
                 border=0, align=None, fixed=False, padx=None, pady=None):
@@ -1557,6 +1769,7 @@ def collapsible(name, owner="", label="Details",
     inner = cp.GetPane()
     _create_view(inner, name, wx.BoxSizer(wx.VERTICAL))
     _engine.widgets[name + ".__cp"] = cp
+
     def _on_collapse(evt):
         try:
             cp.GetGrandParent().Layout()
@@ -1565,13 +1778,18 @@ def collapsible(name, owner="", label="Details",
         evt.Skip()
     cp.Bind(wx.EVT_COLLAPSIBLEPANE_CHANGED, _on_collapse)
     return _add_widget(cp, owner, proportion, expand, border, align, fixed, padx=padx, pady=pady)
+
+
 def accordion(name, owner="", proportion=1, expand=True, border=0):
     """A vertical stack of collapsible sections.
+
     Add sections with accordion_add(name, title, expanded=True) which returns
     the view name to populate.
     """
     return panel_scrolled(name, owner, orientation="vertical",
                           proportion=proportion, expand=expand, border=border)
+
+
 def accordion_add(name: str, title: str, expanded: bool = True) -> str:
     """Append a collapsible section to an accordion; returns its inner view name."""
     # PATCHED: use a per-accordion counter instead of id(title).
@@ -1582,9 +1800,12 @@ def accordion_add(name: str, title: str, expanded: bool = True) -> str:
     collapsible(sect_name, owner=name, label=title, expanded=expanded,
                 proportion=0, expand=True, border=4)
     return sect_name
+
+
 # ==============================================================================
 # Menus
 # ==============================================================================
+
 def menubar(name: str, owner: str) -> Optional[wx.MenuBar]:
     # PATCHED: per-owner default menubar so multiple frames don't
     # share (and clobber) a single '__default__' key.
@@ -1597,6 +1818,8 @@ def menubar(name: str, owner: str) -> Optional[wx.MenuBar]:
         fr.SetMenuBar(bar)
         _engine.menubars[key] = bar
     return _engine.menubars[key]
+
+
 def menu(name: str, owner: str, label: str) -> Optional[wx.Menu]:
     # PATCHED: menu() uses per-owner default bar
     bar = menubar("__default__", owner)
@@ -1606,6 +1829,8 @@ def menu(name: str, owner: str, label: str) -> Optional[wx.Menu]:
     bar.Append(m, label)
     _engine.menus[name] = m
     return m
+
+
 def submenu(name: str, owner: str, text: str) -> Optional[wx.Menu]:
     """Append a submenu to an existing menu; returns the new menu object."""
     m = _engine.menus.get(owner)
@@ -1615,6 +1840,8 @@ def submenu(name: str, owner: str, text: str) -> Optional[wx.Menu]:
     m.AppendSubMenu(sub, text)
     _engine.menus[name] = sub
     return sub
+
+
 def menu_item(name: str, owner: str, text: str,
               handler: Optional[Callable[[wx.CommandEvent], None]] = None,
               id: Optional[int] = None,
@@ -1654,6 +1881,8 @@ def menu_item(name: str, owner: str, text: str,
             fr.Bind(wx.EVT_MENU, _wrap_cb(handler), id=_id)
     _engine.widgets[name] = item
     return int(_id)
+
+
 def menu_check(name: str, owner: str, checked: bool) -> bool:
     m = _engine.menus.get(owner)
     item = _engine.widgets.get(name)
@@ -1661,18 +1890,24 @@ def menu_check(name: str, owner: str, checked: bool) -> bool:
         item.Check(checked)
         return True
     return False
+
+
 def menu_enable(name: str, owner: str, enabled: bool) -> bool:
     item = _engine.widgets.get(name)
     if isinstance(item, wx.MenuItem):
         item.Enable(enabled)
         return True
     return False
+
+
 def menu_item_text(name: str, owner: str, text: str) -> bool:
     item = _engine.widgets.get(name)
     if isinstance(item, wx.MenuItem):
         item.SetItemLabel(text)
         return True
     return False
+
+
 def menubar_attach(name: str, owner: str) -> None:
     """Attach a previously-created menubar (named ``name``) to the frame for
     ``owner``. ``menubar()`` already attaches on creation, so this is mainly
@@ -1680,8 +1915,11 @@ def menubar_attach(name: str, owner: str) -> None:
     fr = _get_frame_for(owner)
     if fr and name in _engine.menubars:
         fr.SetMenuBar(_engine.menubars[name])
+
+
 def menubar_enable(name: str, enabled: bool = True) -> bool:
     """Enable or disable every top-level menu in the menubar named ``name``.
+
     (Previously this function was misnamed: its body called
     ``fr.SetMenuBar(...)`` -- attaching the bar rather than enabling it --
     and its second argument was an owner string, not a boolean. It now
@@ -1697,6 +1935,8 @@ def menubar_enable(name: str, enabled: bool = True) -> bool:
         return True
     except Exception:
         return False
+
+
 def menubar_get(name: str, owner: Optional[str] = None) -> Optional[wx.MenuBar]:
     # PATCHED: accept an owner so callers can recover the per-owner
     # default bar created by the per-owner menubar() fix.
@@ -1708,6 +1948,8 @@ def menubar_get(name: str, owner: Optional[str] = None) -> Optional[wx.MenuBar]:
             if k == "__default__" or k.startswith("__default__."):
                 return v
     return bar
+
+
 def recent_files_init(name: str, owner: str, label: str = "Recent Files",
                       max_items: int = 10,
                       on_open: Optional[Callable[[str], None]] = None,
@@ -1727,6 +1969,8 @@ def recent_files_init(name: str, owner: str, label: str = "Recent Files",
     _engine.recent_max = max_items
     _engine.recent_files = _load_json(path).get("files", [])[:max_items]
     _rebuild_recent_menu(on_open)
+
+
 def recent_files_add(path: str,
                      on_open: Optional[Callable[[str], None]] = None) -> None:
     """Record a file in the recent list (de-duped, newest first)."""
@@ -1737,6 +1981,8 @@ def recent_files_add(path: str,
     _save_json("recent_files.json", {"files": _engine.recent_files})
     if _engine.recent_menu and on_open:
         _rebuild_recent_menu(on_open)
+
+
 def _rebuild_recent_menu(on_open: Optional[Callable[[str], None]]) -> None:
     m = _engine.menus.get(_engine.recent_menu or "recent_root")
     if m is None:
@@ -1757,19 +2003,26 @@ def _rebuild_recent_menu(on_open: Optional[Callable[[str], None]]) -> None:
                  or (next(iter(_engine.frames.values())) if _engine.frames else None)
             if fr:
                 fr.Bind(wx.EVT_MENU, lambda evt, fp=p: on_open(fp), id=_id)
+
+
 # ==============================================================================
 # Context menus / popup menus
 # ==============================================================================
+
 def context_menu(name: str, owner: Optional[str] = None) -> Optional[wx.Menu]:
     """Create a context menu by name (not attached to a menu bar)."""
     m = wx.Menu()
     _engine.menus[name] = m
     return m
+
+
 def context_menu_item(name: str, owner: str, text: str,
                       handler: Optional[Callable] = None, kind: str = "normal",
                       enabled: bool = True, checked: bool = False) -> int:
     return menu_item(name, owner, text, handler=handler,
                      kind=kind, enabled=enabled, checked=checked)
+
+
 def popup_menu(name: str, owner: Optional[str] = None,
                pos: Optional[Tuple[int, int]] = None) -> bool:
     """Show a context menu at the cursor (or at pos within owner)."""
@@ -1790,24 +2043,33 @@ def popup_menu(name: str, owner: Optional[str] = None,
     else:
         win.PopupMenu(m, pos)
     return True
+
+
 def bind_context_menu(name: str, owner: str) -> bool:
     """Bind right-click on a widget to show a named context menu."""
     win = _engine.widgets.get(owner) or _engine.views.get(owner)
     if win is None:
         return False
+
     def _on_ctx(evt):
         evt.Skip()
         popup_menu(name, owner=owner, pos=evt.GetPosition())
+
     win.Bind(wx.EVT_CONTEXT_MENU, _on_ctx)
     return True
+
+
 # ==============================================================================
 # Keyboard shortcuts (accelerators)
 # ==============================================================================
+
 _ACCEL_FLAGS = {
     "ctrl": wx.ACCEL_CTRL, "cmd": wx.ACCEL_CTRL,
     "alt": wx.ACCEL_ALT, "shift": wx.ACCEL_SHIFT,
     "normal": wx.ACCEL_NORMAL, "": wx.ACCEL_NORMAL,
 }
+
+
 def _parse_accel(spec: str) -> Tuple[int, int]:
     """Parse 'Ctrl+S', 'Ctrl+Shift+K', 'F5', 'Alt+F4' into (flags, key)."""
     parts = [p.strip() for p in spec.split("+")]
@@ -1847,9 +2109,12 @@ def _parse_accel(spec: str) -> Tuple[int, int]:
         return (flags, ord(key.upper()))
     # PATCHED: unknown multi-char key -> no accelerator, not a crash.
     return (0, 0)
+
+
 def shortcut(owner: str, spec: str, handler: Callable,
              id: Optional[int] = None) -> int:
     """Register a keyboard shortcut on a frame/window.
+
     spec examples: 'Ctrl+S', 'Ctrl+Shift+N', 'F5', 'Alt+F4', 'Ctrl+Plus'.
     Returns the accelerator id (also usable with menu_item id=...).
     """
@@ -1866,6 +2131,8 @@ def shortcut(owner: str, spec: str, handler: Callable,
     _engine.accelerators[owner] = entries
     _apply_accelerators(owner)
     return _id
+
+
 def _apply_accelerators(owner: str) -> None:
     fr = _get_frame_for(owner) or _engine.frames.get(owner)
     if fr is None:
@@ -1878,9 +2145,12 @@ def _apply_accelerators(owner: str) -> None:
         fr.SetAcceleratorTable(wx.AcceleratorTable(accel))
     except Exception:
         pass
+
+
 # ==============================================================================
 # Toolbars
 # ==============================================================================
+
 def toolbar(name: str, owner: str, style: str = "flat") -> Optional[wx.ToolBar]:
     fr = _get_frame_for(owner)
     if not fr:
@@ -1893,6 +2163,8 @@ def toolbar(name: str, owner: str, style: str = "flat") -> Optional[wx.ToolBar]:
     tb = fr.CreateToolBar(styles.get(style.lower(), wx.TB_FLAT))
     _engine.toolbars[name] = tb
     return tb
+
+
 def toolbar_button(name: str, owner: str, text: str = "",
                    bitmap_path: Optional[str] = None,
                    handler: Optional[Callable[[wx.CommandEvent], None]] = None,
@@ -1900,6 +2172,7 @@ def toolbar_button(name: str, owner: str, text: str = "",
                    bitmap_kind: str = "execute",
                    size: Tuple[int, int] = (16, 16)) -> int:
     """Add a tool to a toolbar.
+
     If `bitmap_path` is missing or the file doesn't exist, a stock icon
     from wx.ArtProvider is used so Realize() always succeeds on MSW.
     `bitmap_kind` may be 'execute','run','stop','open','save','saveas','new',
@@ -1910,10 +2183,12 @@ def toolbar_button(name: str, owner: str, text: str = "",
     tb = _engine.toolbars.get(owner)
     if tb is None:
         return -1
+
     if kind == "separator":
         tb.AddSeparator()
         tb.Realize()
         return -1
+
     _id = wx.NewIdRef()
     # AddTool/AddCheckTool/AddRadioTool require a plain int tool id; some sip
     # bindings reject the WindowIDRef returned by NewIdRef ("argument 1 has
@@ -1923,6 +2198,7 @@ def toolbar_button(name: str, owner: str, text: str = "",
     if not bmp.IsOk():
         bmp = _art_bitmap(bitmap_kind, size)
     _help = tooltip or ""
+
     if kind == "check":
         tb.AddCheckTool(_id_int, text or "", bmp, bmp, shortHelp=_help)
     elif kind == "radio":
@@ -1941,15 +2217,20 @@ def toolbar_button(name: str, owner: str, text: str = "",
         _engine.menus[name + ".__menu"] = m
     else:
         tb.AddTool(_id_int, text or "", bmp, shortHelp=_help)
+
     tb.Realize()
+
     # PATCHED: bind toolbar handlers on the toolbar, dispatch by id.
     # Frame-level EVT_TOOL binding depends on the tool id surviving
     # AddTool+Realize unchanged; on GTK it can be remapped, so the
     # frame-level bind misses the event. Bind on the toolbar itself.
     if handler:
         tb.Bind(wx.EVT_TOOL, _wrap_cb(handler), id=_id_int)
+
     _engine.widgets[name] = _id_int
     return _id_int
+
+
 def toolbar_label(name: str, owner: str, text: str) -> bool:
     tb = _engine.toolbars.get(owner)
     if tb is None:
@@ -1959,6 +2240,8 @@ def toolbar_label(name: str, owner: str, text: str) -> bool:
     tb.Realize()
     _engine.widgets[name] = lbl
     return True
+
+
 def toolbar_choice(name: str, owner: str, choices: Sequence[str],
                    on_select: Optional[Callable] = None) -> bool:
     tb = _engine.toolbars.get(owner)
@@ -1971,20 +2254,29 @@ def toolbar_choice(name: str, owner: str, choices: Sequence[str],
         ch.Bind(wx.EVT_CHOICE, _wrap_cb(on_select))
     _engine.widgets[name] = ch
     return True
+
+
 def toolbar_separator(name: str = "", owner: str = "") -> None:
     tb = _engine.toolbars.get(owner)
     if tb:
         tb.AddSeparator()
         tb.Realize()
+
+
 def toolbar_dropdown_menu(name: str) -> Optional[wx.Menu]:
     return _engine.menus.get(name + ".__menu")
+
+
 def toolbar_realize(toolbar_name: str) -> None:
     tb = _engine.toolbars.get(toolbar_name)
     if tb:
         tb.Realize()
+
+
 # ==============================================================================
 # Status bars
 # ==============================================================================
+
 def statusbar(owner: str, fields: int = 1,
               widths: Optional[Sequence[int]] = None,
               text: str = "", style: str = "raised") -> Optional[wx.StatusBar]:
@@ -2009,6 +2301,8 @@ def statusbar(owner: str, fields: int = 1,
         sb.SetStatusText(text, 0)
     _engine.statusbars[owner] = sb
     return sb
+
+
 def statusbar_set(owner: str, text: str, field: int = 0) -> bool:
     sb = _engine.statusbars.get(owner)
     if not sb:
@@ -2024,6 +2318,8 @@ def statusbar_set(owner: str, text: str, field: int = 0) -> bool:
         return False
     sb.SetStatusText(text, field)
     return True
+
+
 def statusbar_set_fields(owner: str, fields: int,
                          widths: Optional[Sequence[int]] = None) -> bool:
     sb = _engine.statusbars.get(owner)
@@ -2033,12 +2329,17 @@ def statusbar_set_fields(owner: str, fields: int,
     if widths:
         sb.SetStatusWidths(list(widths))
     return True
+
+
 def statusbar_get(owner: str, field: int = 0) -> str:
     sb = _engine.statusbars.get(owner)
     return sb.GetStatusText(field) if sb else ""
+
+
 def statusbar_icon(owner: str, field: int, bitmap: Any,
                    text: str = "") -> bool:
     """Draw an icon into a status bar field.
+
     wx.StatusBar does not embed controls natively, so the bitmap is painted
     into the field by a child wx.StaticBitmap positioned over the field's
     rect. The previous implementation ignored ``bitmap`` entirely (it only
@@ -2079,9 +2380,12 @@ def statusbar_icon(owner: str, field: int, bitmap: Any,
     if text:
         sb.SetStatusText(text, field)
     return True
+
+
 # ==============================================================================
 # Basic widgets
 # ==============================================================================
+
 def text(name: str, owner: str = "", text: str = "",
          proportion: int = 0, expand: bool = False, border: int = 0,
          align: Optional[str] = None, fixed: bool = False,
@@ -2116,10 +2420,14 @@ def text(name: str, owner: str = "", text: str = "",
         w.Wrap(wrap)
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, align, fixed, padx=padx, pady=pady)
+
+
 # Private alias for the text() widget function, so helpers that take a
 # parameter named ``text`` (e.g. heading()) can call it without the local
 # string shadowing the module-level function name.
 _text = text
+
+
 def heading(name: str, owner: str = "", text: str = "",
             level: int = 1, color: Optional[Any] = None,
             **kw) -> Optional[wx.StaticText]:
@@ -2127,6 +2435,8 @@ def heading(name: str, owner: str = "", text: str = "",
     col = color or {1: "#1f2937", 2: "#374151", 3: "#4b5563"}.get(level, "#000000")
     return _text(name, owner, text, font_size=sizes.get(level, 11),
                  bold=True, color=col, **kw)
+
+
 def button(name: str, owner: str = "", text: str = "",
            on_click: Optional[Callable[[wx.CommandEvent], None]] = None,
            proportion: int = 0, expand: bool = False, border: int = 0,
@@ -2159,6 +2469,8 @@ def button(name: str, owner: str = "", text: str = "",
         w.SetDefault()
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
+
+
 def bitmap_button(name: str, owner: str = "", bitmap: Optional[str] = None,
                   art: str = "execute", size: Tuple[int, int] = (24, 24),
                   on_click: Optional[Callable] = None,
@@ -2179,6 +2491,8 @@ def bitmap_button(name: str, owner: str = "", bitmap: Optional[str] = None,
         w.Bind(wx.EVT_BUTTON, _wrap_cb(on_click))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
+
+
 def toggle_button(name: str, owner: str = "", text: str = "",
                   value: bool = False,
                   on_toggle: Optional[Callable[[wx.CommandEvent], None]] = None,
@@ -2195,6 +2509,8 @@ def toggle_button(name: str, owner: str = "", text: str = "",
         w.Bind(wx.EVT_TOGGLEBUTTON, _wrap_cb(on_toggle))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
+
+
 def checkbox(name: str, owner: str = "", text: str = "",
              value: bool = False,
              on_change: Optional[Callable[[wx.CommandEvent], None]] = None,
@@ -2211,6 +2527,8 @@ def checkbox(name: str, owner: str = "", text: str = "",
         w.Bind(wx.EVT_CHECKBOX, _wrap_cb(on_change))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
+
+
 def radio_group(name: str, owner: str, choices: Sequence[str],
                 default: int = 0, orientation: str = "vertical",
                 on_change: Optional[Callable[[wx.CommandEvent], None]] = None,
@@ -2244,6 +2562,8 @@ def radio_group(name: str, owner: str, choices: Sequence[str],
             rb.Bind(wx.EVT_RADIOBUTTON, _wrap_cb(on_change))
     _engine.widgets[name] = group
     return _add_widget(p, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def radio_value(name: str) -> Optional[int]:
     """Get the selected index of a radio_group, or None."""
     group = _engine.widgets.get(name)
@@ -2253,12 +2573,16 @@ def radio_value(name: str) -> Optional[int]:
         if rb.GetValue():
             return i
     return None
+
+
 def radio_set(name: str, index: int) -> bool:
     group = _engine.widgets.get(name)
     if not isinstance(group, list) or not (0 <= index < len(group)):
         return False
     group[index].SetValue(True)
     return True
+
+
 def hyperlink(name: str, owner: str, label: str = "", url: str = "",
               on_click: Optional[Callable] = None,
               proportion: int = 0, expand: bool = False,
@@ -2278,9 +2602,13 @@ def hyperlink(name: str, owner: str, label: str = "", url: str = "",
         hl.Bind(wx.adv.EVT_HYPERLINK, _wrap_cb(on_click))
     _engine.widgets[name] = hl
     return _add_widget(hl, owner, proportion, expand, border, align, padx=padx, pady=pady)
+
+
 def label(name: str, owner: str = "", text_: str = "", **kw) -> Optional[wx.StaticText]:
     """Alias for `text` (kept for readability)."""
     return text(name, owner=owner, text=text_, **kw)
+
+
 def badge(name: str, owner: str, text: str = "", color: str = "#ffffff",
           bg: str = "#3b82f6", proportion: int = 0, expand: bool = False,
           border: int = 0, align: Optional[str] = None, padx=None, pady=None) -> Optional[wx.StaticText]:
@@ -2298,6 +2626,8 @@ def badge(name: str, owner: str, text: str = "", color: str = "#ffffff",
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border,
                        align or "center", fixed=True, padx=padx, pady=pady)
+
+
 def separator(name: str, owner: str, orientation: str = "horizontal",
               proportion: int = 0, expand: bool = True,
               border: int = 0, padx=None, pady=None) -> Optional[wx.StaticLine]:
@@ -2309,7 +2639,10 @@ def separator(name: str, owner: str, orientation: str = "horizontal",
     w = wx.StaticLine(parent, style=style)
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 # ---- Toggle switch (modern) ------------------------------------------------
+
 def toggle_switch(name: str, owner: str, value: bool = False,
                   on_change: Optional[Callable] = None,
                   proportion: int = 0, expand: bool = False,
@@ -2321,10 +2654,12 @@ def toggle_switch(name: str, owner: str, value: bool = False,
         return None
     w = wx.ToggleButton(parent, label="ON" if value else "OFF", size=(56, 24))
     w.SetValue(value)
+
     def _apply(v: bool) -> None:
         w.SetLabel("ON" if v else "OFF")
         w.SetBackgroundColour(_wx_colour("#22c55e" if v else "#9ca3af"))
         w.SetForegroundColour(wx.WHITE)
+
     def _on(evt):
         _apply(w.GetValue())
         if on_change:
@@ -2335,7 +2670,10 @@ def toggle_switch(name: str, owner: str, value: bool = False,
     _engine.widgets[name] = w
     _engine.widgets[name + ".__apply"] = _apply
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
+
+
 # ---- Rating stars -----------------------------------------------------------
+
 def rating(name: str, owner: str, max_value: int = 5, value: int = 0,
            on_change: Optional[Callable] = None,
            proportion: int = 0, expand: bool = False,
@@ -2348,10 +2686,12 @@ def rating(name: str, owner: str, max_value: int = 5, value: int = 0,
     sz = wx.BoxSizer(wx.HORIZONTAL)
     p.SetSizer(sz)
     stars = []
+
     def _refresh(v: int) -> None:
         for i, b in enumerate(stars):
             b.SetLabel("\u2605" if i < v else "\u2606")
             b.SetForegroundColour(_wx_colour("#f59e0b" if i < v else "#9ca3af"))
+
     def _make(i: int):
         def _on(evt):
             # PATCHED: read the current value from our own storage
@@ -2366,6 +2706,7 @@ def rating(name: str, owner: str, max_value: int = 5, value: int = 0,
             if on_change:
                 on_change(_RatingEvent(_engine.widgets.get(name), new))
         return _on
+
     for i in range(max_value):
         b = wx.Button(p, label="\u2605" if i < value else "\u2606",
                       style=wx.BU_EXACTFIT)
@@ -2378,8 +2719,12 @@ def rating(name: str, owner: str, max_value: int = 5, value: int = 0,
     _engine.widgets[name + ".__val"] = value
     _engine.widgets[name + ".__refresh"] = _refresh
     return _add_widget(p, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def rating_get(name: str) -> int:
     return int(_engine.widgets.get(name + ".__val", 0))
+
+
 def rating_set(name: str, value: int) -> bool:
     refresh = _engine.widgets.get(name + ".__refresh")
     if refresh:
@@ -2387,7 +2732,10 @@ def rating_set(name: str, value: int) -> bool:
         _engine.widgets[name + ".__val"] = int(value)
         return True
     return False
+
+
 # ---- Status light (LED) ----------------------------------------------------
+
 def status_light(name: str, owner: str, on: bool = True,
                  on_color: str = "#22c55e", off_color: str = "#9ca3af",
                  label: str = "", shape: str = "circle",
@@ -2412,6 +2760,8 @@ def status_light(name: str, owner: str, on: bool = True,
     _engine.widgets[name + ".__off_col"] = off_color
     _engine.widgets[name + ".__shape"] = shape
     return _add_widget(p, owner, proportion, expand, border, align, padx=padx, pady=pady)
+
+
 def status_light_set(name: str, on: bool) -> bool:
     dot = _engine.widgets.get(name)
     if not isinstance(dot, wx.StaticBitmap):
@@ -2422,7 +2772,10 @@ def status_light_set(name: str, on: bool) -> bool:
     dot.SetBitmap(_accent_bitmap(shape, on_col if on else off_col, (14, 14)))
     _engine.widgets[name + ".__on"] = on
     return True
+
+
 # ---- Stepper ---------------------------------------------------------------
+
 def stepper(name: str, owner: str, steps: Sequence[str], current: int = 0,
             proportion: int = 0, expand: bool = True,
             border: int = 0, padx=None, pady=None) -> Optional[wx.Panel]:
@@ -2455,6 +2808,8 @@ def stepper(name: str, owner: str, steps: Sequence[str], current: int = 0,
     _engine.widgets[name + ".__steps"] = list(steps)
     _engine.widgets[name + ".__cur"] = current
     return _add_widget(p, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def stepper_set(name: str, current: int) -> bool:
     dots = _engine.widgets.get(name + ".__dots")
     steps = _engine.widgets.get(name + ".__steps")
@@ -2468,9 +2823,12 @@ def stepper_set(name: str, current: int) -> bool:
         lbl.SetForegroundColour(_wx_colour("#111827" if active else "#6b7280"))
     _engine.widgets[name + ".__cur"] = current
     return True
+
+
 # ==============================================================================
 # Text widgets
 # ==============================================================================
+
 def textedit(name: str, owner: str = "", multiline: bool = False,
              value: str = "", placeholder: str = "",
              password: bool = False, readonly: bool = False,
@@ -2482,7 +2840,9 @@ def textedit(name: str, owner: str = "", multiline: bool = False,
              max_length: Optional[int] = None,
              tab_width: Optional[int] = None, padx=None, pady=None) -> Optional[wx.TextCtrl]:
     """Single-line or multi-line text field.
+
     rich=True uses RichTextCtrl (supports coloured runs, find/replace, tabs).
+
     Placement default: a *multi-line* editor is expected to fill its container
     vertically, so when ``multiline`` (or ``rich``) is true and the caller did
     not pass explicit values, ``proportion`` defaults to 1 and ``expand`` to
@@ -2542,6 +2902,8 @@ def textedit(name: str, owner: str = "", multiline: bool = False,
         w.Bind(wx.EVT_TEXT_ENTER, _wrap_cb(on_enter))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
+
+
 def searchbox(name: str, owner: str = "", value: str = "",
               placeholder: str = "Search...",
               on_search: Optional[Callable[[wx.CommandEvent], None]] = None,
@@ -2567,6 +2929,8 @@ def searchbox(name: str, owner: str = "", value: str = "",
         w.Bind(wx.EVT_SEARCHCTRL_CANCEL_BTN, _wrap_cb(on_cancel))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
+
+
 def spin(name: str, owner: str = "", min_val: int = 0, max_val: int = 100,
          value: int = 0, on_change=None, proportion: int = 0,
          border: int = 0, expand: bool = False, padx=None, pady=None) -> Optional[wx.SpinCtrl]:
@@ -2578,6 +2942,8 @@ def spin(name: str, owner: str = "", min_val: int = 0, max_val: int = 100,
         w.Bind(wx.EVT_SPINCTRL, _wrap_cb(on_change))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def spin_double(name: str, owner: str = "", min_val: float = 0.0,
                 max_val: float = 100.0, value: float = 0.0,
                 inc: float = 0.1, digits: int = 2,
@@ -2597,6 +2963,8 @@ def spin_double(name: str, owner: str = "", min_val: float = 0.0,
         w.Bind(wx.EVT_SPINCTRLDOUBLE, _wrap_cb(on_change))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, False, border, padx=padx, pady=pady)
+
+
 def masked_input(name: str, owner: str, mask: str = "",
                  value: str = "", placeholder: str = "",
                  format: str = "",
@@ -2604,6 +2972,7 @@ def masked_input(name: str, owner: str, mask: str = "",
                  proportion: int = 0, expand: bool = True,
                  border: int = 0, padx=None, pady=None) -> Optional[wx.TextCtrl]:
     """Masked text input using wx.MaskedTextCtrl when available, else TextCtrl.
+
     mask uses wx masked-edit conventions (e.g. 'AAA-###' = 3 letters, dash, 3 digits).
     format is a strftime-style template used to validate/parse on read.
     """
@@ -2641,9 +3010,12 @@ def masked_input(name: str, owner: str, mask: str = "",
     _engine.widgets[name] = w
     _engine.widgets[name + ".__fmt"] = format
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 # ==============================================================================
 # Selection widgets
 # ==============================================================================
+
 def choice(name: str, owner: str = "", choices: Optional[Sequence[str]] = None,
            on_select: Optional[Callable[[wx.CommandEvent], None]] = None,
            proportion: int = 0, expand: bool = False, border: int = 0,
@@ -2661,6 +3033,8 @@ def choice(name: str, owner: str = "", choices: Optional[Sequence[str]] = None,
         w.Bind(wx.EVT_CHOICE, _wrap_cb(on_select))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
+
+
 def combobox(name: str, owner: str = "", choices: Optional[Sequence[str]] = None,
              value: str = "", readonly: bool = True,
              on_select: Optional[Callable[[wx.CommandEvent], None]] = None,
@@ -2686,6 +3060,8 @@ def combobox(name: str, owner: str = "", choices: Optional[Sequence[str]] = None
         w.Bind(wx.EVT_TEXT, _wrap_cb(on_change))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
+
+
 def listbox(name: str, owner: str = "", items: Optional[Sequence[str]] = None,
             on_select: Optional[Callable[[wx.CommandEvent], None]] = None,
             on_dclick: Optional[Callable[[wx.CommandEvent], None]] = None,
@@ -2703,6 +3079,8 @@ def listbox(name: str, owner: str = "", items: Optional[Sequence[str]] = None,
         w.Bind(wx.EVT_LISTBOX_DCLICK, _wrap_cb(on_dclick))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def check_listbox(name: str, owner: str = "",
                   items: Optional[Sequence[str]] = None,
                   checked: Optional[Sequence[bool]] = None,
@@ -2723,11 +3101,15 @@ def check_listbox(name: str, owner: str = "",
         w.Bind(wx.EVT_CHECKLISTBOX, _wrap_cb(on_change))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def check_listbox_checked(name: str) -> List[int]:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.CheckListBox):
         return []
     return [i for i in range(w.GetCount()) if w.IsChecked(i)]
+
+
 def check_listbox_set(name: str, indices: Sequence[int], checked: bool = True) -> bool:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.CheckListBox):
@@ -2736,7 +3118,10 @@ def check_listbox_set(name: str, indices: Sequence[int], checked: bool = True) -
         if 0 <= i < w.GetCount():
             w.Check(i, checked)
     return True
+
+
 # ---- ListView (enhanced ListCtrl) -----------------------------------------
+
 def listctrl(name: str, owner: str = "", columns: Optional[Sequence[str]] = None,
              proportion: int = 1, expand: bool = True, border: int = 0,
              align: Optional[str] = None, fixed: bool = False,
@@ -2771,6 +3156,7 @@ def listctrl(name: str, owner: str = "", columns: Optional[Sequence[str]] = None
         _engine.widgets[name + ".__sortcol"] = -1
         _engine.widgets[name + ".__sortasc"] = True
         _engine.widgets[name + ".__rows"] = []
+
         def _sort(evt):
             col = evt.GetColumn()
             if col < 0:
@@ -2790,6 +3176,8 @@ def listctrl(name: str, owner: str = "", columns: Optional[Sequence[str]] = None
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, align, fixed,
                        padx=padx, pady=pady)
+
+
 def listctrl_add(name: str, row: Sequence[str]) -> int:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.ListCtrl):
@@ -2799,12 +3187,16 @@ def listctrl_add(name: str, row: Sequence[str]) -> int:
         w.SetItem(idx, c, str(val))
     _engine.widgets.setdefault(name + ".__rows", []).append(list(row))
     return idx
+
+
 def listctrl_add_rows(name: str, rows: Sequence[Sequence[str]]) -> int:
     added = 0
     for r in rows:
         if listctrl_add(name, r) >= 0:
             added += 1
     return added
+
+
 def listctrl_set(name: str, index: int, col: int, value: str) -> bool:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.ListCtrl) and 0 <= index < w.GetItemCount():
@@ -2814,24 +3206,34 @@ def listctrl_set(name: str, index: int, col: int, value: str) -> bool:
             rows[index][col] = str(value)
         return True
     return False
+
+
 def listctrl_get(name: str, index: int, col: int = 0) -> Optional[str]:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.ListCtrl) and 0 <= index < w.GetItemCount():
         return w.GetItem(index, col).GetText()
     return None
+
+
 def listctrl_row(name: str, index: int) -> List[str]:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.ListCtrl) or not (0 <= index < w.GetItemCount()):
         return []
     return [w.GetItem(index, c).GetText() for c in range(w.GetColumnCount())]
+
+
 def listctrl_clear(name: str) -> None:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.ListCtrl):
         w.DeleteAllItems()
         _engine.widgets[name + ".__rows"] = []
+
+
 def listctrl_count(name: str) -> int:
     w = _engine.widgets.get(name)
     return w.GetItemCount() if isinstance(w, wx.ListCtrl) else 0
+
+
 def listctrl_remove(name: str, index: int) -> bool:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.ListCtrl) and 0 <= index < w.GetItemCount():
@@ -2841,6 +3243,8 @@ def listctrl_remove(name: str, index: int) -> bool:
             rows.pop(index)
         return True
     return False
+
+
 def listctrl_remove_selected(name: str) -> int:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.ListCtrl):
@@ -2858,11 +3262,15 @@ def listctrl_remove_selected(name: str) -> int:
         for i in range(w.GetItemCount()):
             _engine.widgets[name + ".__rows"].append(listctrl_row(name, i))
     return removed
+
+
 def listctrl_selected(name: str) -> int:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.ListCtrl):
         return -1
     return w.GetNextItem(-1, wx.LIST_NEXT_ALL, wx.LIST_STATE_SELECTED)
+
+
 def listctrl_selected_all(name: str) -> List[int]:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.ListCtrl):
@@ -2874,6 +3282,8 @@ def listctrl_selected_all(name: str) -> List[int]:
             break
         out.append(idx)
     return out
+
+
 def listctrl_select(name: str, index: int, focus: bool = True) -> bool:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.ListCtrl) and 0 <= index < w.GetItemCount():
@@ -2882,6 +3292,8 @@ def listctrl_select(name: str, index: int, focus: bool = True) -> bool:
             w.Focus(index)
         return True
     return False
+
+
 def listctrl_sort(name: str, col: int, ascending: bool = True) -> bool:
     """Re-sort the stored rows by `col` and rebuild the listctrl."""
     w = _engine.widgets.get(name)
@@ -2903,6 +3315,8 @@ def listctrl_sort(name: str, col: int, ascending: bool = True) -> bool:
         listctrl_add(name, r)
     _engine.widgets[name + '.__rows'] = rows
     return True
+
+
 def listctrl_autosize(name: str, col: Optional[int] = None) -> None:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.ListCtrl):
@@ -2912,6 +3326,8 @@ def listctrl_autosize(name: str, col: Optional[int] = None) -> None:
             w.SetColumnWidth(c, wx.LIST_AUTOSIZE_USEHEADER)
     else:
         w.SetColumnWidth(col, wx.LIST_AUTOSIZE_USEHEADER)
+
+
 def listctrl_to_csv(name: str, path: str) -> bool:
     import csv as _csv
     w = _engine.widgets.get(name)
@@ -2929,7 +3345,10 @@ def listctrl_to_csv(name: str, path: str) -> bool:
         return True
     except Exception:
         return False
+
+
 # ---- Data table (high-level wrapper over listctrl) ------------------------
+
 def data_table(name: str, owner: str, columns: Sequence[str],
                rows: Optional[Sequence[Sequence[str]]] = None,
                sortable: bool = True, multiselect: bool = False,
@@ -2953,6 +3372,8 @@ def data_table(name: str, owner: str, columns: Sequence[str],
         _engine.widgets[name + ".__all_rows"] = [list(r) for r in rows]
     listctrl_autosize(name)
     return lc
+
+
 def data_table_filter(name: str, query: str = "",
                       col: Optional[int] = None) -> int:
     """Filter the table rows to those containing `query` (case-insensitive).
@@ -2974,8 +3395,12 @@ def data_table_filter(name: str, query: str = "",
         if any(q in c.lower() for c in cells):
             listctrl_add(name, r); count += 1
     return count
+
+
 def data_table_clear_filter(name: str) -> int:
     return data_table_filter(name, "")
+
+
 def data_table_set(name: str, rows: Sequence[Sequence[str]]) -> int:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.ListCtrl):
@@ -2986,11 +3411,16 @@ def data_table_set(name: str, rows: Sequence[Sequence[str]]) -> int:
         listctrl_add(name, r)
     listctrl_autosize(name)
     return len(rows)
+
+
 def data_table_export(name: str, path: str, fmt: str = "csv") -> bool:
     if fmt.lower() == "csv":
         return listctrl_to_csv(name, path)
     return False
+
+
 # ---- TreeView (classic TreeCtrl) ------------------------------------------
+
 def treebox(name: str, owner: str = "", on_select=None, on_activate=None,
             on_expand=None, on_right_click=None,
             proportion: int = 1, expand: bool = True,
@@ -3016,6 +3446,8 @@ def treebox(name: str, owner: str = "", on_select=None, on_activate=None,
         w.Bind(wx.EVT_TREE_ITEM_RIGHT_CLICK, _wrap_cb(on_right_click))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def tree_add(name: str, owner: str = "", item_name: str = "",
              text: str = "", data: Any = None,
              expanded: bool = False, image: Optional[int] = None) -> Any:
@@ -3047,18 +3479,25 @@ def tree_add(name: str, owner: str = "", item_name: str = "",
     if expanded:
         w.Expand(parent_id)
     return new_id
+
+
 class _TreeData:
     """Stores an arbitrary Python object as tree-item data.
+
     NOTE: In wxPython Phoenix, ``TreeCtrl.SetItemData``/``GetItemData`` accept
     any Python object directly, so subclassing the sip-wrapped ``wx.TreeItemData``
     is unnecessary — and on some sip builds subclassing it raises
     ``TypeError: function() argument 'code' must be code, not str`` during class
     creation. Keep this a plain class to stay compatible with every build.
     """
+
     def __init__(self, data: Any) -> None:
         self._data = data
+
     def GetData(self) -> Any:  # noqa: N802 - wx naming
         return self._data
+
+
 def tree_set_text(name: str, item_name: str, text: str) -> bool:
     w = _engine.widgets.get(name)
     item = _engine.widgets.get(item_name)
@@ -3066,12 +3505,16 @@ def tree_set_text(name: str, item_name: str, text: str) -> bool:
         w.SetItemText(item, text)
         return True
     return False
+
+
 def tree_get_text(name: str, item_name: str) -> str:
     w = _engine.widgets.get(name)
     item = _engine.widgets.get(item_name)
     if isinstance(w, wx.TreeCtrl) and item is not None:
         return w.GetItemText(item)
     return ""
+
+
 def tree_get_data(name: str, item_name: str) -> Any:
     w = _engine.widgets.get(name)
     item = _engine.widgets.get(item_name)
@@ -3081,6 +3524,8 @@ def tree_get_data(name: str, item_name: str) -> Any:
             return d.GetData()
         return d
     return None
+
+
 def tree_get_selected(name: str) -> Optional[Any]:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.TreeCtrl):
@@ -3088,6 +3533,8 @@ def tree_get_selected(name: str) -> Optional[Any]:
         if sel and sel.IsOk():
             return sel
     return None
+
+
 def tree_get_selected_text(name: str) -> str:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.TreeCtrl):
@@ -3103,6 +3550,8 @@ def tree_get_selected_text(name: str) -> str:
         # a RuntimeError propagate out of an event handler.
         return ""
     return ""
+
+
 def tree_remove(name: str, item_name: str) -> bool:
     w = _engine.widgets.get(name)
     item = _engine.widgets.get(item_name)
@@ -3111,14 +3560,20 @@ def tree_remove(name: str, item_name: str) -> bool:
         _engine.widgets.pop(item_name, None)
         return True
     return False
+
+
 def tree_expand_all(name: str) -> None:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.TreeCtrl):
         w.ExpandAll()
+
+
 def tree_collapse_all(name: str) -> None:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.TreeCtrl):
         w.CollapseAll()
+
+
 def tree_expand(name: str, item_name: str) -> bool:
     w = _engine.widgets.get(name)
     item = _engine.widgets.get(item_name)
@@ -3126,6 +3581,8 @@ def tree_expand(name: str, item_name: str) -> bool:
         w.Expand(item)
         return True
     return False
+
+
 def tree_collapse(name: str, item_name: str) -> bool:
     w = _engine.widgets.get(name)
     item = _engine.widgets.get(item_name)
@@ -3133,6 +3590,8 @@ def tree_collapse(name: str, item_name: str) -> bool:
         w.Collapse(item)
         return True
     return False
+
+
 def tree_select(name: str, item_name: str) -> bool:
     w = _engine.widgets.get(name)
     item = _engine.widgets.get(item_name)
@@ -3140,12 +3599,16 @@ def tree_select(name: str, item_name: str) -> bool:
         w.SelectItem(item)
         return True
     return False
+
+
 def tree_clear(name: str) -> None:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.TreeCtrl):
         w.DeleteAllItems()
         root = w.AddRoot("Root")
         _engine.widgets[f"{name}.__root"] = root
+
+
 def tree_children(name: str, item_name: str = "") -> List[Any]:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.TreeCtrl):
@@ -3157,6 +3620,8 @@ def tree_children(name: str, item_name: str = "") -> List[Any]:
         out.append(cookie[0])
         cookie = w.GetNextChild(parent_id, cookie[1])
     return out
+
+
 def tree_set_image_list(name: str, images: Sequence[str],
                         size: Tuple[int, int] = (16, 16)) -> bool:
     """Attach an image list (from file paths) to a tree for per-node icons."""
@@ -3170,9 +3635,14 @@ def tree_set_image_list(name: str, images: Sequence[str],
     w.SetImageList(il)
     _engine._image_lists[name] = il
     return True
+
+
 # ---- TreeView with checkboxes (classic TreeCtrl + state images) -----------
+
 _CHECK_OFF_BMP = None
 _CHECK_ON_BMP = None
+
+
 def _ensure_check_bitmaps() -> None:
     global _CHECK_OFF_BMP, _CHECK_ON_BMP
     if _CHECK_OFF_BMP is not None:
@@ -3194,12 +3664,15 @@ def _ensure_check_bitmaps() -> None:
         return bmp
     _CHECK_OFF_BMP = _draw(False)
     _CHECK_ON_BMP = _draw(True)
+
+
 def treeview_checkable(name: str, owner: str,
                        on_check: Optional[Callable] = None,
                        proportion: int = 1, expand: bool = True,
                        border: int = 0, hide_root: bool = True
                        ) -> Optional[wx.TreeCtrl]:
     """A TreeCtrl whose nodes carry a checkbox state image (off/on).
+
     Use tree_add() to add nodes, then tree_set_checked(name, item, True/False).
     """
     _ensure_check_bitmaps()
@@ -3225,6 +3698,8 @@ def treeview_checkable(name: str, owner: str,
     _engine.widgets[name + '.__check_il'] = il
     _engine.widgets[name + '.__check_cb'] = on_check
     return w
+
+
 def tree_set_checked(name: str, item_name: str, checked: bool) -> bool:
     """Toggle a node's checkbox state image (0 = off, 1 = on)."""
     w = _engine.widgets.get(name)
@@ -3236,6 +3711,8 @@ def tree_set_checked(name: str, item_name: str, checked: bool) -> bool:
         return True
     except Exception:
         return False
+
+
 def tree_get_checked(name: str, item_name: str) -> bool:
     """Read a node's checkbox state image (1 = on, 0 = off)."""
     w = _engine.widgets.get(name)
@@ -3246,15 +3723,20 @@ def tree_get_checked(name: str, item_name: str) -> bool:
         return int(w.GetItemStateImage(item)) == 1
     except Exception:
         return False
+
+
 def tree_is_checked(name: str, item_name: str) -> bool:
     """Alias of tree_get_checked, kept for readability."""
     return tree_get_checked(name, item_name)
+
+
 def tree_checked_items(name: str) -> List[Any]:
     """Return the list of checked TreeItemIds."""
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.TreeCtrl):
         return []
     out: List[Any] = []
+
     def walk(item):
         child, cookie = w.GetFirstChild(item)
         while child and child.IsOk():
@@ -3269,7 +3751,10 @@ def tree_checked_items(name: str) -> List[Any]:
     if root and root.IsOk():
         walk(root)
     return out
+
+
 # ---- TreeListCtrl (tree + columns) via wx.dataview ------------------------
+
 def treelist(name: str, owner: str, columns: Sequence[str],
              proportion: int = 1, expand: bool = True, border: int = 0,
              on_select: Optional[Callable] = None, padx=None, pady=None) -> Optional[Any]:
@@ -3286,6 +3771,8 @@ def treelist(name: str, owner: str, columns: Sequence[str],
         w.Bind(_dataview.EVT_DATAVIEW_SELECTION_CHANGED, _wrap_cb(on_select))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def treelist_add(name: str, parent_item: str = "", item_name: str = "",
                  text: str = "", values: Sequence[str] = (),
                  expanded: bool = False) -> Any:
@@ -3318,6 +3805,8 @@ def treelist_add(name: str, parent_item: str = "", item_name: str = "",
         except Exception:
             pass
     return item
+
+
 def treelist_get_selected(name: str) -> Any:
     w = _engine.widgets.get(name)
     if w is None:
@@ -3326,7 +3815,10 @@ def treelist_get_selected(name: str) -> Any:
         return w.GetSelection()
     except Exception:
         return None
+
+
 # ---- FolderView (directory tree) ------------------------------------------
+
 def folderview(name: str, owner: str, path: str = "",
                filter: str = "All files (*.*)|*.*",
                on_select: Optional[Callable] = None,
@@ -3363,6 +3855,8 @@ def folderview(name: str, owner: str, path: str = "",
             tree.Bind(wx.EVT_TREE_SEL_CHANGED, _wrap_cb(on_select))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def folderview_path(name: str) -> str:
     w = _engine.widgets.get(name)
     if w is None:
@@ -3371,6 +3865,8 @@ def folderview_path(name: str) -> str:
         return w.GetPath()
     except Exception:
         return ""
+
+
 def folderview_set_path(name: str, path: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -3380,6 +3876,8 @@ def folderview_set_path(name: str, path: str) -> bool:
         return True
     except Exception:
         return False
+
+
 def folderview_reexpand(name: str) -> None:
     w = _engine.widgets.get(name)
     if w is not None:
@@ -3387,9 +3885,12 @@ def folderview_reexpand(name: str) -> None:
             w.ReExpand()
         except Exception:
             pass
+
+
 # ==============================================================================
 # Date / time widgets
 # ==============================================================================
+
 def datepicker(name: str, owner: str = "", value: Optional[str] = None,
                on_change=None, proportion: int = 0, border: int = 0,
                style: str = "dropdown"
@@ -3411,18 +3912,24 @@ def datepicker(name: str, owner: str = "", value: Optional[str] = None,
         w.Bind(wx.adv.EVT_DATE_CHANGED, _wrap_cb(on_change))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, False, border, padx=padx, pady=pady)
+
+
 def datepicker_value(name: str, fmt: str = "%Y-%m-%d") -> str:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.adv.DatePickerCtrl):
         dt = w.GetValue()
         return dt.Format(fmt) if hasattr(dt, "Format") else str(dt)
     return ""
+
+
 def datepicker_set(name: str, value: str) -> bool:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.adv.DatePickerCtrl):
         w.SetValue(_parse_date(value))
         return True
     return False
+
+
 def timepicker(name: str, owner: str = "", value: Optional[str] = None,
                on_change=None, proportion: int = 0,
                border: int = 0, padx=None, pady=None) -> Optional[wx.adv.TimePickerCtrl]:
@@ -3444,12 +3951,16 @@ def timepicker(name: str, owner: str = "", value: Optional[str] = None,
         w.Bind(wx.adv.EVT_TIME_CHANGED, _wrap_cb(on_change))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, False, border, padx=padx, pady=pady)
+
+
 def timepicker_value(name: str, fmt: str = "%H:%M:%S") -> str:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.adv.TimePickerCtrl):
         dt = w.GetValue()
         return dt.FormatTime() if hasattr(dt, "FormatTime") else str(dt)
     return ""
+
+
 def timepicker_set(name: str, value: str) -> bool:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.adv.TimePickerCtrl):
@@ -3464,6 +3975,8 @@ def timepicker_set(name: str, value: str) -> bool:
         except Exception:
             return False
     return False
+
+
 def calendar(name: str, owner: str = "",
              value: Optional[str] = None,
              on_change=None, on_sel=None, on_month_change=None,
@@ -3489,12 +4002,16 @@ def calendar(name: str, owner: str = "",
         w.Bind(wx.adv.EVT_CALENDAR_PAGE_CHANGED, _wrap_cb(on_month_change))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def calendar_value(name: str, fmt: str = "%Y-%m-%d") -> str:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.adv.CalendarCtrl):
         dt = w.GetDate()
         return dt.Format(fmt) if hasattr(dt, "Format") else str(dt)
     return ""
+
+
 def calendar_mark(name: str, date: str, mark: str = "circle") -> bool:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.adv.CalendarCtrl):
@@ -3504,6 +4021,8 @@ def calendar_mark(name: str, date: str, mark: str = "circle") -> bool:
         except Exception:
             return False
     return False
+
+
 def datetime_picker(name: str, owner: str = "",
                     value: Optional[str] = None,
                     on_change: Optional[Callable] = None,
@@ -3536,12 +4055,16 @@ def datetime_picker(name: str, owner: str = "",
     _engine.widgets[name + ".__date"] = dp
     _engine.widgets[name + ".__time"] = tp
     return _add_widget(p, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def datetime_picker_value(name: str) -> str:
     dp = _engine.widgets.get(name + ".__date")
     tp = _engine.widgets.get(name + ".__time")
     d = dp.GetValue().Format("%Y-%m-%d") if isinstance(dp, wx.adv.DatePickerCtrl) else ""
     t = tp.GetValue().FormatTime() if isinstance(tp, wx.adv.TimePickerCtrl) else "00:00:00"
     return f"{d} {t}"
+
+
 def date_range_picker(name: str, owner: str,
                       start: Optional[str] = None,
                       end: Optional[str] = None,
@@ -3574,15 +4097,20 @@ def date_range_picker(name: str, owner: str,
     _engine.widgets[name + ".__start"] = dp1
     _engine.widgets[name + ".__end"] = dp2
     return _add_widget(p, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def date_range_value(name: str, fmt: str = "%Y-%m-%d") -> Tuple[str, str]:
     dp1 = _engine.widgets.get(name + ".__start")
     dp2 = _engine.widgets.get(name + ".__end")
     s = dp1.GetValue().Format(fmt) if isinstance(dp1, wx.adv.DatePickerCtrl) else ""
     e = dp2.GetValue().Format(fmt) if isinstance(dp2, wx.adv.DatePickerCtrl) else ""
     return (s, e)
+
+
 # ==============================================================================
 # Pickers
 # ==============================================================================
+
 def colorpicker(name: str, owner: str = "", value: Any = "#ffffff",
                 on_change=None, proportion: int = 0, border: int = 0
                 , padx=None, pady=None) -> Optional[wx.ColourPickerCtrl]:
@@ -3594,12 +4122,16 @@ def colorpicker(name: str, owner: str = "", value: Any = "#ffffff",
         w.Bind(wx.EVT_COLOURPICKER_CHANGED, _wrap_cb(on_change))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, False, border, padx=padx, pady=pady)
+
+
 def colorpicker_value(name: str) -> str:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.ColourPickerCtrl):
         c = w.GetColour()
         return c.GetAsString(wx.C2S_HTML_SYNTAX)
     return "#000000"
+
+
 def fontpicker(name: str, owner: str = "", value: Optional[Any] = None,
                on_change=None, proportion: int = 0, border: int = 0
                , padx=None, pady=None) -> Optional[wx.FontPickerCtrl]:
@@ -3622,11 +4154,15 @@ def fontpicker(name: str, owner: str = "", value: Optional[Any] = None,
         w.Bind(wx.EVT_FONTPICKER_CHANGED, _wrap_cb(on_change))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, False, border, padx=padx, pady=pady)
+
+
 def fontpicker_value(name: str) -> Optional[wx.Font]:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.FontPickerCtrl):
         return w.GetSelectedFont()
     return None
+
+
 def filepicker(name: str, owner: str = "", kind: str = "open",
                wildcard: str = "All files (*.*)|*.*",
                value: str = "",
@@ -3642,11 +4178,15 @@ def filepicker(name: str, owner: str = "", kind: str = "open",
         w.Bind(wx.EVT_FILEPICKER_CHANGED, _wrap_cb(on_change))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def filepicker_value(name: str) -> str:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.FilePickerCtrl):
         return w.GetPath()
     return ""
+
+
 def dirpicker(name: str, owner: str = "", value: str = "",
               on_change=None, proportion: int = 0, expand: bool = True,
               border: int = 0, padx=None, pady=None) -> Optional[wx.DirPickerCtrl]:
@@ -3658,14 +4198,19 @@ def dirpicker(name: str, owner: str = "", value: str = "",
         w.Bind(wx.EVT_DIRPICKER_CHANGED, _wrap_cb(on_change))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def dirpicker_value(name: str) -> str:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.DirPickerCtrl):
         return w.GetPath()
     return ""
+
+
 # ==============================================================================
 # Sliders / gauges / spinners (indicators)
 # ==============================================================================
+
 def slider(name: str, owner: str = "", min_val: int = 0, max_val: int = 100,
            value: int = 0, on_change=None, proportion: int = 0,
            expand: bool = True, border: int = 0, tick_freq: int = 0,
@@ -3690,6 +4235,8 @@ def slider(name: str, owner: str = "", min_val: int = 0, max_val: int = 100,
         w.Bind(wx.EVT_SLIDER, _wrap_cb(on_change))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def gauge(name: str, owner: str = "", max_val: int = 100, value: int = 0,
           proportion: int = 0, expand: bool = True, border: int = 0,
           orientation: str = "horizontal", padx=None, pady=None) -> Optional[wx.Gauge]:
@@ -3702,6 +4249,8 @@ def gauge(name: str, owner: str = "", max_val: int = 100, value: int = 0,
     w.SetValue(value)
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def progress_update(name: str, value: int, message: str = "") -> bool:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.Gauge):
@@ -3710,6 +4259,8 @@ def progress_update(name: str, value: int, message: str = "") -> bool:
             _set_prop_safe(w, "tooltip", message)
         return True
     return False
+
+
 def gauge_pulse(name: str) -> bool:
     """Indeterminate progress - pulse the gauge."""
     w = _engine.widgets.get(name)
@@ -3717,6 +4268,8 @@ def gauge_pulse(name: str) -> bool:
         w.Pulse()
         return True
     return False
+
+
 def activity_spinner(name: str, owner: str = "",
                      proportion: int = 0, expand: bool = False,
                      border: int = 0, align: Optional[str] = "center"
@@ -3736,6 +4289,7 @@ def activity_spinner(name: str, owner: str = "",
     w = wx.Gauge(parent, range=100, style=wx.GA_HORIZONTAL | wx.GA_SMOOTH, size=(120, 12))
     _engine.widgets[name] = w
     val = {"v": 0}
+
     def _tick():
         val["v"] = (val["v"] + 5) % 100
         w.Pulse()
@@ -3744,6 +4298,8 @@ def activity_spinner(name: str, owner: str = "",
     t.Start(60)
     _engine.timers[name + ".__pulse"] = t
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
+
+
 def activity_start(name: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -3756,6 +4312,8 @@ def activity_start(name: str) -> bool:
         t.Start(60)
         return True
     return False
+
+
 def activity_stop(name: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -3768,7 +4326,10 @@ def activity_stop(name: str) -> bool:
         t.Stop()
         return True
     return False
+
+
 # ---- GridCtrl --------------------------------------------------------------
+
 def grid_ctrl(name: str, owner: str = "", rows: int = 10, cols: int = 5,
               proportion: int = 1, expand: bool = True, border: int = 0,
               align: Optional[str] = None, fixed: bool = False,
@@ -3803,38 +4364,54 @@ def grid_ctrl(name: str, owner: str = "", rows: int = 10, cols: int = 5,
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, align, fixed,
                        padx=padx, pady=pady)
+
+
 def _grid_of(name: str) -> Optional[wx.grid.Grid]:
     w = _engine.widgets.get(name)
     return w if isinstance(w, wx.grid.Grid) else None
+
+
 def _grid_in_bounds(w: wx.grid.Grid, row: int, col: int) -> bool:
     return 0 <= int(row) < w.GetNumberRows() and 0 <= int(col) < w.GetNumberCols()
+
+
 def grid_ctrl_set(name: str, row: int, col: int, value: str) -> bool:
     w = _grid_of(name)
     if w is not None and _grid_in_bounds(w, row, col):
         w.SetCellValue(int(row), int(col), str(value))
         return True
     return False
+
+
 def grid_ctrl_get(name: str, row: int, col: int) -> Optional[str]:
     w = _grid_of(name)
     if w is not None and _grid_in_bounds(w, row, col):
         return w.GetCellValue(int(row), int(col))
     return None
+
+
 def grid_ctrl_clear(name: str) -> None:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.grid.Grid):
         w.ClearGrid()
+
+
 def grid_ctrl_append_rows(name: str, n: int = 1) -> bool:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.grid.Grid):
         w.AppendRows(n)
         return True
     return False
+
+
 def grid_ctrl_delete_rows(name: str, pos: int, n: int = 1) -> bool:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.grid.Grid):
         w.DeleteRows(pos, n)
         return True
     return False
+
+
 def grid_ctrl_to_csv(name: str, path: str) -> bool:
     import csv as _csv
     w = _engine.widgets.get(name)
@@ -3848,6 +4425,8 @@ def grid_ctrl_to_csv(name: str, path: str) -> bool:
         return True
     except Exception:
         return False
+
+
 def grid_ctrl_set_data(name: str, data: Sequence[Sequence[str]]) -> int:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.grid.Grid):
@@ -3869,22 +4448,30 @@ def grid_ctrl_set_data(name: str, data: Sequence[Sequence[str]]) -> int:
         for c, val in enumerate(row):
             w.SetCellValue(r, c, str(val))
     return need_rows
+
+
 def grid_ctrl_count(name: str) -> Tuple[int, int]:
     """Return (rows, cols) of the grid, or (0, 0)."""
     w = _grid_of(name)
     return (w.GetNumberRows(), w.GetNumberCols()) if w else (0, 0)
+
+
 def grid_ctrl_row(name: str, row: int) -> List[str]:
     """Return one row's cell values (empty list if out of range)."""
     w = _grid_of(name)
     if w is None or not _grid_in_bounds(w, row, 0):
         return []
     return [w.GetCellValue(int(row), c) for c in range(w.GetNumberCols())]
+
+
 def grid_ctrl_col(name: str, col: int) -> List[str]:
     """Return one column's cell values (empty list if out of range)."""
     w = _grid_of(name)
     if w is None or not _grid_in_bounds(w, 0, col):
         return []
     return [w.GetCellValue(r, int(col)) for r in range(w.GetNumberRows())]
+
+
 def grid_ctrl_get_data(name: str) -> List[List[str]]:
     """Return the whole grid as a list of rows (mirror of grid_ctrl_set_data)."""
     w = _grid_of(name)
@@ -3892,6 +4479,8 @@ def grid_ctrl_get_data(name: str) -> List[List[str]]:
         return []
     return [[w.GetCellValue(r, c) for c in range(w.GetNumberCols())]
             for r in range(w.GetNumberRows())]
+
+
 def grid_ctrl_select(name: str, row: int, col: int, select_cell: bool = True) -> bool:
     """Move the grid cursor to (row, col); optionally select the cell."""
     w = _grid_of(name)
@@ -3901,6 +4490,8 @@ def grid_ctrl_select(name: str, row: int, col: int, select_cell: bool = True) ->
     if select_cell:
         w.SelectBlock(int(row), int(col), int(row), int(col))
     return True
+
+
 def grid_ctrl_selected(name: str) -> Optional[Tuple[int, int]]:
     """Return (row, col) of the current cell, or None."""
     w = _grid_of(name)
@@ -3910,6 +4501,8 @@ def grid_ctrl_selected(name: str) -> Optional[Tuple[int, int]]:
         return (w.GetGridCursorRow(), w.GetGridCursorCol())
     except Exception:
         return None
+
+
 def grid_ctrl_selection(name: str) -> Optional[Tuple[int, int, int, int]]:
     """Return the selected block as (top, left, bottom, right), or None."""
     w = _grid_of(name)
@@ -3927,49 +4520,67 @@ def grid_ctrl_selection(name: str) -> Optional[Tuple[int, int, int, int]]:
     except Exception:
         pass
     return None
+
+
 def grid_ctrl_insert_rows(name: str, pos: int, n: int = 1) -> bool:
     w = _grid_of(name)
     if w is None:
         return False
     return bool(w.InsertRows(int(pos), int(n)))
+
+
 def grid_ctrl_append_cols(name: str, n: int = 1) -> bool:
     w = _grid_of(name)
     if w is None:
         return False
     return bool(w.AppendCols(int(n)))
+
+
 def grid_ctrl_delete_cols(name: str, pos: int, n: int = 1) -> bool:
     w = _grid_of(name)
     if w is None:
         return False
     return bool(w.DeleteCols(int(pos), int(n)))
+
+
 def grid_ctrl_set_col_label(name: str, col: int, label: str) -> bool:
     w = _grid_of(name)
     if w is None or not (0 <= int(col) < w.GetNumberCols()):
         return False
     w.SetColLabelValue(int(col), str(label))
     return True
+
+
 def grid_ctrl_set_row_label(name: str, row: int, label: str) -> bool:
     w = _grid_of(name)
     if w is None or not (0 <= int(row) < w.GetNumberRows()):
         return False
     w.SetRowLabelValue(int(row), str(label))
     return True
+
+
 def grid_ctrl_get_col_label(name: str, col: int) -> Optional[str]:
     w = _grid_of(name)
     if w is None or not (0 <= int(col) < w.GetNumberCols()):
         return None
     return w.GetColLabelValue(int(col))
+
+
 def grid_ctrl_get_row_label(name: str, row: int) -> Optional[str]:
     w = _grid_of(name)
     if w is None or not (0 <= int(row) < w.GetNumberRows()):
         return None
     return w.GetRowLabelValue(int(row))
+
+
 def grid_ctrl_set_col_width(name: str, col: int, width: int) -> bool:
     w = _grid_of(name)
     if w is None or not (0 <= int(col) < w.GetNumberCols()):
         return False
     w.SetColSize(int(col), _scale(int(width)))
     return True
+
+
 def grid_ctrl_autosize(name: str, col: Optional[int] = None) -> None:
     """AutoSize one column (or label-driven autosize of all columns/rows)."""
     w = _grid_of(name)
@@ -3982,6 +4593,8 @@ def grid_ctrl_autosize(name: str, col: Optional[int] = None) -> None:
             w.AutoSizeColumn(int(col))
     except Exception:
         pass
+
+
 def grid_ctrl_cell_readonly(name: str, row: int, col: int,
                             readonly: bool = True) -> bool:
     w = _grid_of(name)
@@ -3989,6 +4602,8 @@ def grid_ctrl_cell_readonly(name: str, row: int, col: int,
         return False
     w.SetReadOnly(int(row), int(col), bool(readonly))
     return True
+
+
 def grid_ctrl_from_csv(name: str, path: str, has_header: bool = False) -> int:
     """Replace the grid contents with a CSV file; returns rows loaded."""
     import csv as _csv
@@ -4009,7 +4624,10 @@ def grid_ctrl_from_csv(name: str, path: str, has_header: bool = False) -> int:
             if i < w.GetNumberCols():
                 w.SetColLabelValue(i, str(lbl))
     return loaded
+
+
 # ---- Spreadsheet (formula grid) ---------------------------------------------
+
 def _col_letters(i: int) -> str:
     """0 -> 'A', 25 -> 'Z', 26 -> 'AA', ..."""
     s = ""
@@ -4018,12 +4636,16 @@ def _col_letters(i: int) -> str:
         i, r = divmod(i - 1, 26)
         s = chr(65 + r) + s
     return s
+
+
 def _letters_col(s: str) -> int:
     """'A' -> 0, 'Z' -> 25, 'AA' -> 26, ..."""
     n = 0
     for ch in s.upper():
         n = n * 26 + (ord(ch) - 64)
     return n - 1
+
+
 def _parse_ref(ref) -> Tuple[int, int]:
     """'B3' -> (2, 1) (zero-based row, col); (row, col) passes through."""
     if isinstance(ref, (tuple, list)):
@@ -4032,19 +4654,27 @@ def _parse_ref(ref) -> Tuple[int, int]:
     if not m:
         raise ValueError(f"bad cell ref: {ref!r}")
     return int(m.group(2)) - 1, _letters_col(m.group(1))
+
+
 def _sheet_raw_of(name: str) -> Dict[Tuple[int, int], str]:
     return _engine.widgets.setdefault(name + ".__raw", {})
+
+
 def _sheet_display(name: str, ref) -> str:
     r, c = _parse_ref(ref)
     raw = _sheet_raw_of(name).get((r, c), "")
     if isinstance(raw, str) and raw.startswith("="):
         return _sheet_eval_formula(name, raw[1:])
     return str(raw)
+
+
 def _sheet_num(name: str, ref) -> float:
     try:
         return float(str(_sheet_display(name, ref)).replace(",", ""))
     except (ValueError, TypeError):
         return 0.0
+
+
 def _sheet_agg(fn: str, vals: List[float]) -> float:
     fn = fn.upper()
     if fn == "SUM":
@@ -4056,9 +4686,13 @@ def _sheet_agg(fn: str, vals: List[float]) -> float:
     if fn == "MAX":
         return max(vals) if vals else 0.0
     return 0.0
+
+
 _SHEET_FUNC_RE = re.compile(
     r"(SUM|AVG|AVERAGE|MIN|MAX|COUNT)\s*\(\s*([A-Za-z]+[0-9]+)"
     r"\s*:\s*([A-Za-z]+[0-9]+)\s*\)", re.IGNORECASE)
+
+
 def _sheet_eval_formula(name: str, expr: str) -> str:
     depth_key = name + ".__depth"
     depth = _engine.widgets.get(depth_key, 0)
@@ -4067,14 +4701,17 @@ def _sheet_eval_formula(name: str, expr: str) -> str:
     _engine.widgets[depth_key] = depth + 1
     try:
         e = str(expr)
+
         def range_cells(a: str, b: str):
             r1, c1 = _parse_ref(a)
             r2, c2 = _parse_ref(b)
             return [(r, c) for r in range(min(r1, r2), max(r1, r2) + 1)
                            for c in range(min(c1, c2), max(c1, c2) + 1)]
+
         prev = None
         while prev != e:
             prev = e
+
             def repl_func(m):
                 rcs = range_cells(m.group(2), m.group(3))
                 if m.group(1).upper() == "COUNT":
@@ -4083,7 +4720,9 @@ def _sheet_eval_formula(name: str, expr: str) -> str:
                     return repr(float(n))
                 return repr(_sheet_agg(m.group(1),
                                        [_sheet_num(name, rc) for rc in rcs]))
+
             e = _SHEET_FUNC_RE.sub(repl_func, e)
+
         e = re.sub(r"([A-Za-z]+[0-9]+)",
                    lambda m: repr(_sheet_num(name, m.group(1))), e)
         if not re.fullmatch(r"[-+*/().,0-9eE\s]*", e):
@@ -4099,6 +4738,8 @@ def _sheet_eval_formula(name: str, expr: str) -> str:
         return str(val)
     finally:
         _engine.widgets[depth_key] = depth
+
+
 def _sheet_refresh(name: str) -> None:
     w = _grid_of(name)
     if w is None:
@@ -4112,6 +4753,8 @@ def _sheet_refresh(name: str) -> None:
                 w.SetCellValue(r, c, _sheet_display(name, (r, c)))
     finally:
         guard["editing"] = False
+
+
 def spreadsheet(name: str, owner: str = "", rows: int = 12, cols: int = 8,
                 on_cell_changed=None, on_select_cell=None,
                 editable: bool = True, grid_lines: bool = True,
@@ -4119,10 +4762,12 @@ def spreadsheet(name: str, owner: str = "", rows: int = 12, cols: int = 8,
                 align: Optional[str] = None, fixed: bool = False,
                 padx=None, pady=None) -> Optional[wx.grid.Grid]:
     """Excel-style spreadsheet on a wx.grid.Grid.
+
     Column labels A, B, C, ...; rows 1, 2, 3, ... Cells holding a string that
     starts with '=' are formulas: cell refs (A1), ranges and SUM/AVG/AVERAGE/
     MIN/MAX/COUNT(range), and +-*/() arithmetic (=SUM(A1:A5)*2+B1). Edited and
     programmatic cells recompute all dependent formulas.
+
     Address cells A1-style via sheet_set/sheet_get/sheet_raw; every grid_ctrl_*
     helper and grid event name also works on it.
     """
@@ -4137,6 +4782,7 @@ def spreadsheet(name: str, owner: str = "", rows: int = 12, cols: int = 8,
         w.SetRowLabelValue(i, str(i + 1))
     _engine.widgets[name + ".__raw"] = {}
     _engine.widgets[name + ".__guard"] = {"editing": False}
+
     def _on_edit(evt):
         guard = _engine.widgets.get(name + ".__guard") or {}
         if guard.get("editing"):
@@ -4149,15 +4795,19 @@ def spreadsheet(name: str, owner: str = "", rows: int = 12, cols: int = 8,
         if user_cb:
             _safe_callback(user_cb, evt)
         evt.Skip()
+
     def _on_sel(evt):
         if on_select_cell:
             _safe_callback(on_select_cell, evt)
         evt.Skip()
+
     w.Bind(wx.grid.EVT_GRID_CELL_CHANGED, _on_edit)
     w.Bind(wx.grid.EVT_GRID_SELECT_CELL, _on_sel)
     if on_cell_changed:
         _engine.widgets[name + ".__user_changed"] = on_cell_changed
     return w
+
+
 def sheet_set(name: str, ref, value) -> bool:
     """Put a literal or '=formula' into a cell, e.g. sheet_set(s, 'B2', '=SUM(A1:A5)'."""
     w = _grid_of(name)
@@ -4173,6 +4823,8 @@ def sheet_set(name: str, ref, value) -> bool:
     _sheet_raw_of(name)[(r, c)] = str(value)
     _sheet_refresh(name)
     return True
+
+
 def sheet_get(name: str, ref) -> Optional[str]:
     """Evaluated (displayed) value of a cell."""
     w = _grid_of(name)
@@ -4185,6 +4837,8 @@ def sheet_get(name: str, ref) -> Optional[str]:
     if not (0 <= r < w.GetNumberRows() and 0 <= c < w.GetNumberCols()):
         return None
     return _sheet_display(name, (r, c))
+
+
 def sheet_raw(name: str, ref) -> Optional[str]:
     """Raw cell content (the formula text for formula cells)."""
     try:
@@ -4192,17 +4846,24 @@ def sheet_raw(name: str, ref) -> Optional[str]:
     except ValueError:
         return None
     return _sheet_raw_of(name).get((r, c))
+
+
 def sheet_clear(name: str) -> bool:
     raw = _sheet_raw_of(name)
     raw.clear()
     grid_ctrl_clear(name)
     return True
+
+
 def sheet_to_csv(name: str, path: str) -> bool:
     """Export evaluated cell values (formulas already resolved in the grid)."""
     return grid_ctrl_to_csv(name, path)
+
+
 # ==============================================================================
 # Rich text
 # ==============================================================================
+
 def richtext(name: str, owner: str = "", value: str = "",
              proportion: int = 1, expand: bool = True, border: int = 0,
              readonly: bool = False, on_change: Optional[Callable] = None
@@ -4218,6 +4879,8 @@ def richtext(name: str, owner: str = "", value: str = "",
         w.Bind(wx.EVT_TEXT, _wrap_cb(on_change))
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def richtext_append(name: str, text: str, bold: bool = False,
                     color: Any = None, size: Optional[int] = None,
                     italic: bool = False) -> bool:
@@ -4248,15 +4911,21 @@ def richtext_append(name: str, text: str, bold: bool = False,
     if bold:
         w.EndBold()
     return True
+
+
 def richtext_write(name: str, text: str, bold: bool = False,
                    color: Any = None) -> bool:
     return richtext_append(name, text, bold=bold, color=color)
+
+
 def richtext_clear(name: str) -> bool:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.richtext.RichTextCtrl):
         w.Clear()
         return True
     return False
+
+
 def richtext_load_file(name: str, path: str) -> bool:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.richtext.RichTextCtrl):
@@ -4265,6 +4934,8 @@ def richtext_load_file(name: str, path: str) -> bool:
         except Exception:
             return False
     return False
+
+
 def richtext_save_file(name: str, path: str) -> bool:
     w = _engine.widgets.get(name)
     if isinstance(w, wx.richtext.RichTextCtrl):
@@ -4273,11 +4944,14 @@ def richtext_save_file(name: str, path: str) -> bool:
         except Exception:
             return False
     return False
+
+
 # ==============================================================================
 # Code editor (Scintilla) -- missing feature ported from pybasic_gui
 # ==============================================================================
 # Falls back to a plain wx.TextCtrl (multiline) when wx.stc is unavailable, so
 # scripts that only need get/set text still work on a minimal wx build.
+
 def editor(name: str, owner: str = "", value: str = "",
            proportion: int = 1, expand: bool = True, border: int = 0,
            readonly: bool = False, language: str = "python",
@@ -4287,6 +4961,7 @@ def editor(name: str, owner: str = "", value: str = "",
            padx=None, pady=None) -> Optional[Any]:
     """Create a Scintilla code editor (wx.stc.StyledTextCtrl) or fall back to a
     multiline wx.TextCtrl when Scintilla is not built into this wx.
+
     Efficient syntax highlighting: a lexer + per-style colour palette tuned
     per ``language`` (python, basic, c/cpp, javascript, html, xml, css, sql,
     json, pylua, text/plain for no highlighting), a fold margin, current-line highlight, bracket matching, line-number
@@ -4536,6 +5211,8 @@ def editor(name: str, owner: str = "", value: str = "",
         pass
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def editor_set_text(name: str, text: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -4551,6 +5228,8 @@ def editor_set_text(name: str, text: str) -> bool:
         except Exception:
             return False
     return False
+
+
 def editor_get_text(name: str) -> str:
     w = _engine.widgets.get(name)
     if w is None:
@@ -4566,6 +5245,8 @@ def editor_get_text(name: str) -> str:
         except Exception:
             return ""
     return ""
+
+
 def editor_set_readonly(name: str, readonly: bool = True) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -4578,8 +5259,12 @@ def editor_set_readonly(name: str, readonly: bool = True) -> bool:
         return True
     except Exception:
         return False
+
+
 def editor_clear(name: str) -> bool:
     return editor_set_text(name, "")
+
+
 def editor_append(name: str, text: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -4595,6 +5280,8 @@ def editor_append(name: str, text: str) -> bool:
         except Exception:
             return False
     return False
+
+
 def editor_goto_line(name: str, line: int) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -4605,6 +5292,8 @@ def editor_goto_line(name: str, line: int) -> bool:
         except Exception:
             return False
     return False
+
+
 def editor_line_count(name: str) -> int:
     w = _engine.widgets.get(name)
     if w is None:
@@ -4620,8 +5309,12 @@ def editor_line_count(name: str) -> int:
         except Exception:
             return 0
     return 0
+
+
 def _is_stc(w) -> bool:
     return bool(_HAS_STC and isinstance(w, _stc.StyledTextCtrl))
+
+
 def _editor_resize_ln_margin(w) -> None:
     """Re-size the line-number gutter (margin 0) of an Scintilla editor to
     fit the current document's widest line number, measured in the actual
@@ -4642,6 +5335,8 @@ def _editor_resize_ln_margin(w) -> None:
         w.SetMarginWidth(0, max(_scale(28), int(width) + _scale(8)))
     except Exception:
         pass
+
+
 def editor_get_sel(name: str):
     """Return (start, end) of the current selection (0-based char offsets).
     On failure return None.  Works on both Scintilla and wx.TextCtrl."""
@@ -4662,6 +5357,8 @@ def editor_get_sel(name: str):
     except Exception:
         pass
     return None
+
+
 def editor_set_sel(name: str, start: int, end_pos: int = None) -> bool:
     """Select chars [start, end_pos) and scroll to the selection.  If end_pos
     is omitted, places the caret at `start` with no selection.  Works on both
@@ -4694,6 +5391,8 @@ def editor_set_sel(name: str, start: int, end_pos: int = None) -> bool:
     except Exception:
         pass
     return True
+
+
 def editor_get_pos(name: str) -> int:
     """Current caret position (0-based char offset).  -1 on failure."""
     w = _engine.widgets.get(name)
@@ -4707,6 +5406,8 @@ def editor_get_pos(name: str) -> int:
     except Exception:
         return -1
     return -1
+
+
 def editor_set_pos(name: str, pos: int, scroll: bool = True) -> bool:
     """Place the caret at `pos` (no selection) and optionally scroll to it."""
     w = _engine.widgets.get(name)
@@ -4733,6 +5434,8 @@ def editor_set_pos(name: str, pos: int, scroll: bool = True) -> bool:
         except Exception:
             pass
     return True
+
+
 def editor_scroll_to(name: str, pos: int) -> bool:
     """Scroll the editor so character offset `pos` is visible."""
     w = _engine.widgets.get(name)
@@ -4753,6 +5456,8 @@ def editor_scroll_to(name: str, pos: int) -> bool:
     except Exception:
         return False
     return False
+
+
 def editor_insert(name: str, text: str) -> bool:
     """Insert `text` at the caret, replacing any selection.  Works on both
     Scintilla and wx.TextCtrl."""
@@ -4772,6 +5477,8 @@ def editor_insert(name: str, text: str) -> bool:
     except Exception:
         return False
     return False
+
+
 def editor_line_from_pos(name: str, pos: int) -> int:
     """1-based line number containing char offset `pos`.  0 on failure."""
     w = _engine.widgets.get(name)
@@ -4794,6 +5501,8 @@ def editor_line_from_pos(name: str, pos: int) -> int:
         return txt[:int(pos)].count("\n") + 1
     except Exception:
         return 0
+
+
 def editor_can_undo(name: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -4806,6 +5515,8 @@ def editor_can_undo(name: str) -> bool:
     except Exception:
         return False
     return False
+
+
 def editor_can_redo(name: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -4818,6 +5529,8 @@ def editor_can_redo(name: str) -> bool:
     except Exception:
         return False
     return False
+
+
 def editor_undo(name: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -4830,6 +5543,8 @@ def editor_undo(name: str) -> bool:
     except Exception:
         return False
     return False
+
+
 def editor_redo(name: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -4842,6 +5557,8 @@ def editor_redo(name: str) -> bool:
     except Exception:
         return False
     return False
+
+
 def editor_cut(name: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -4852,6 +5569,8 @@ def editor_cut(name: str) -> bool:
     except Exception:
         return False
     return False
+
+
 def editor_copy(name: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -4862,6 +5581,8 @@ def editor_copy(name: str) -> bool:
     except Exception:
         return False
     return False
+
+
 def editor_paste(name: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -4872,6 +5593,8 @@ def editor_paste(name: str) -> bool:
     except Exception:
         return False
     return False
+
+
 def editor_select_all(name: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -4884,6 +5607,8 @@ def editor_select_all(name: str) -> bool:
     except Exception:
         return False
     return False
+
+
 def editor_set_font(name: str, face: str = "", size: int = 0) -> bool:
     """Apply a monospace font to an editor.  On Scintilla this sets the
     STYLE_DEFAULT font (which all other styles inherit) so the whole
@@ -4941,6 +5666,8 @@ def editor_set_font(name: str, face: str = "", size: int = 0) -> bool:
     except Exception:
         return False
     return False
+
+
 def editor_set_wrap(name: str, mode: str = "word") -> bool:
     """Toggle word wrapping in an editor. mode: 'word' (default), 'char'
     or 'none' (no wrapping). Returns True on success."""
@@ -4964,6 +5691,8 @@ def editor_set_wrap(name: str, mode: str = "word") -> bool:
         except Exception:
             return False
     return False
+
+
 def editor_focus(name: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -4975,6 +5704,8 @@ def editor_focus(name: str) -> bool:
     except Exception:
         return False
     return False
+
+
 # Lexer + keyword tables shared by editor() and editor_set_language().
 _EDITOR_LEX = {
     "python": "STC_LEX_PYTHON", "py": "STC_LEX_PYTHON",
@@ -4986,6 +5717,8 @@ _EDITOR_LEX = {
     "pylua": "STC_LEX_PYTHON",
     "text": "STC_LEX_NULL", "plain": "STC_LEX_NULL", "none": "STC_LEX_NULL",
 }
+
+
 def _pylua_api_words() -> str:
     """Every public yabgui API name, used as keywords for the 'pylua'
     language so calls like window_open / editor / tabview_add highlight."""
@@ -5028,6 +5761,8 @@ _EDITOR_PAL = {
                "number": "#55ffff", "operator": "#ffff66", "preproc": "#ff55ff",
                "ln_bg": "#000060", "ln_fg": "#808080", "sel_bg": "#5555ff", "sel_fg": "#ffffff"},
 }
+
+
 def _editor_style_lex(w, lang: str) -> None:
     """(Re)apply the lexer + per-style colours of an existing Scintilla widget
     to ``lang``. Called from editor() (at creation) and editor_set_language()."""
@@ -5047,6 +5782,7 @@ def _editor_style_lex(w, lang: str) -> None:
             w.SetKeyWords(0, _EDITOR_KW.get(lang, _EDITOR_KW["python"]))
     except Exception:
         pass
+
     def col(style_id, key, pal):
         try:
             w.StyleSetForeground(style_id, _wx_colour(pal[key]))
@@ -5089,6 +5825,8 @@ def _editor_style_lex(w, lang: str) -> None:
                          ("STC_JSON_NUMBER", "number"), ("STC_JSON_COMMENT", "comment"),
                          ("STC_JSON_OPERATOR", "operator")):
             col(getattr(_stc, sid, 0), key, pal)
+
+
 def editor_set_language(name: str, language: str) -> bool:
     """Switch an existing editor's lexer/keyword set/colours at runtime.
     Returns False if the widget is missing/not an Scintilla editor, or if
@@ -5105,6 +5843,8 @@ def editor_set_language(name: str, language: str) -> bool:
         return True
     except Exception:
         return False
+
+
 def editor_set_theme(name: str, theme: str) -> bool:
     """Re-colour an existing editor for ``theme`` ("dark" or "light") at runtime."""
     w = _engine.widgets.get(name)
@@ -5129,24 +5869,33 @@ def editor_set_theme(name: str, theme: str) -> bool:
         return True
     except Exception:
         return False
+
+
 def editor_get_language(name: str) -> str:
     """Return the language the editor was created/switched with (best-effort)."""
     w = _engine.widgets.get(name)
     return getattr(w, "_yabgui_lang", "") if w is not None else ""
+
+
 def editor_get_theme(name: str) -> str:
     """Return the editor's current theme name (best-effort)."""
     w = _engine.widgets.get(name)
     return getattr(w, "_yabgui_theme", "") if w is not None else ""
+
+
 # ==============================================================================
 # HTML viewer (with history + link handling + find)
 # ==============================================================================
+
 class _LinkHtmlWindow(wx.html.HtmlWindow):
     """HtmlWindow subclass that handles link clicks with history support."""
+
     def __init__(self, parent, on_link: Optional[Callable[[str], None]] = None,
                  open_external: bool = True) -> None:
         super().__init__(parent)
         self._on_link = on_link
         self._open_external = open_external
+
     def OnLinkClicked(self, linkinfo) -> None:  # noqa: N802 - wx naming
         href = linkinfo.GetHref()
         if self._on_link:
@@ -5165,6 +5914,8 @@ class _LinkHtmlWindow(wx.html.HtmlWindow):
                     pass
             # let the base class attempt it
         super().OnLinkClicked(linkinfo)
+
+
 def htmlview(name: str, owner: str = "", html: str = "",
              proportion: int = 1, expand: bool = True,
              border: int = 0,
@@ -5181,6 +5932,8 @@ def htmlview(name: str, owner: str = "", html: str = "",
         _engine.html_history_pos[name] = 0
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def htmlview_set(name: str, html: str, add_history: bool = True) -> bool:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.html.HtmlWindow):
@@ -5194,6 +5947,8 @@ def htmlview_set(name: str, html: str, add_history: bool = True) -> bool:
         _engine.html_history[name] = hist
         _engine.html_history_pos[name] = len(hist) - 1
     return True
+
+
 def htmlview_load(name: str, path: str) -> bool:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.html.HtmlWindow):
@@ -5208,6 +5963,8 @@ def htmlview_load(name: str, path: str) -> bool:
         return True
     except Exception:
         return False
+
+
 def htmlview_back(name: str) -> bool:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.html.HtmlWindow):
@@ -5219,6 +5976,8 @@ def htmlview_back(name: str) -> bool:
         w.SetPage(_engine.html_history[name][pos])
         return True
     return False
+
+
 def htmlview_forward(name: str) -> bool:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.html.HtmlWindow):
@@ -5231,6 +5990,8 @@ def htmlview_forward(name: str) -> bool:
         w.SetPage(hist[pos])
         return True
     return False
+
+
 def htmlview_find(name: str, query: str, case: bool = False,
                   backwards: bool = False) -> bool:
     """Find text inside the HTML viewer (scrolls to first match)."""
@@ -5250,6 +6011,8 @@ def htmlview_find(name: str, query: str, case: bool = False,
     except Exception:
         # Fallback: not all builds expose Find; do nothing silently.
         return False
+
+
 def htmlview_print(name: str) -> bool:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.html.HtmlWindow):
@@ -5263,7 +6026,10 @@ def htmlview_print(name: str) -> bool:
         return True
     except Exception:
         return False
+
+
 # ---- WebView (modern Chromium/WebKit) -------------------------------------
+
 def webview(name: str, owner: str = "", url: str = "",
             html: str = "", proportion: int = 1, expand: bool = True,
             border: int = 0, on_title: Optional[Callable] = None
@@ -5291,21 +6057,29 @@ def webview(name: str, owner: str = "", url: str = "",
         return None
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def _webview_of(name: str):
     w = _engine.widgets.get(name)
     return w if isinstance(w, _html2.WebView) else None
+
+
 def webview_load(name: str, url: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None or not _HAS_WEBVIEW:
         return False
     w.LoadURL(url)
     return True
+
+
 def webview_set_html(name: str, html: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None or not _HAS_WEBVIEW:
         return False
     w.SetPage(html, "")
     return True
+
+
 def webview_back(name: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None or not _HAS_WEBVIEW:
@@ -5314,6 +6088,8 @@ def webview_back(name: str) -> bool:
         w.GoBack()
         return True
     return False
+
+
 def webview_forward(name: str) -> bool:
     w = _engine.widgets.get(name)
     if w is None or not _HAS_WEBVIEW:
@@ -5322,16 +6098,22 @@ def webview_forward(name: str) -> bool:
         w.GoForward()
         return True
     return False
+
+
 # ==============================================================================
 # Markdown editor + viewer + converter
 # ==============================================================================
+
 def markdown_to_html(text: str) -> str:
     """Public markdown -> HTML converter.
+
     Uses the ``markdown`` package when available (GFM + tables + fenced code);
     otherwise falls back to the built-in renderer in this module so the
     feature always works without extra dependencies.
     """
     return _md_to_html(text)
+
+
 def _md_default_css() -> str:
     return """
     <style>
@@ -5353,6 +6135,8 @@ def _md_default_css() -> str:
       a { color:#2563eb; }
       hr { border: none; border-top: 1px solid #e5e7eb; }
     </style>"""
+
+
 def markdown_viewer(name: str, owner: str = "", text: str = "",
                     proportion: int = 1, expand: bool = True,
                     border: int = 0) -> Optional[wx.html.HtmlWindow]:
@@ -5363,6 +6147,8 @@ def markdown_viewer(name: str, owner: str = "", text: str = "",
         return None
     _engine.widgets[name + ".__src"] = text
     return w
+
+
 def markdown_viewer_set(name: str, text: str) -> bool:
     w = _engine.widgets.get(name)
     if not isinstance(w, wx.html.HtmlWindow):
@@ -5371,14 +6157,19 @@ def markdown_viewer_set(name: str, text: str) -> bool:
     html = _md_to_html(text)
     w.SetPage(html)
     return True
+
+
 def markdown_viewer_get(name: str) -> str:
     return _engine.widgets.get(name + ".__src", "")
+
+
 def markdown_editor(name: str, owner: str = "", value: str = "",
                     preview: bool = True, on_change: Optional[Callable] = None,
                     proportion: int = 1, expand: bool = True,
                     border: int = 0,
                     toolbar: bool = True, padx=None, pady=None) -> Optional[wx.SplitterWindow]:
     """A split Markdown editor: editable source on the left, live HTML preview on the right.
+
     Get/set the source with markdown_editor_get / markdown_editor_set.
     Insert markdown snippets with markdown_editor_insert.
     """
@@ -5390,12 +6181,14 @@ def markdown_editor(name: str, owner: str = "", value: str = "",
     root.SetSizer(rsz)
     _engine.views[name] = root
     _engine.sizers[name] = rsz
+
     # Toolbar of formatting buttons
     if toolbar:
         tb_panel = wx.Panel(root)
         tb_sz = wx.BoxSizer(wx.HORIZONTAL)
         tb_panel.SetSizer(tb_sz)
         rsz.Add(tb_panel, 0, wx.EXPAND)
+
         fmt = [
             ("B", "**bold**", "Bold"),
             ("I", "*italic*", "Italic"),
@@ -5423,6 +6216,7 @@ def markdown_editor(name: str, owner: str = "", value: str = "",
         find_btn.Bind(wx.EVT_BUTTON,
                       lambda e: find_replace_dialog(name + ".__editor"))
         tb_sz.Add(find_btn, 0, wx.RIGHT, 2)
+
     if preview:
         sp = wx.SplitterWindow(root, style=wx.SP_LIVE_UPDATE | wx.SP_3DSASH)
         try:
@@ -5436,6 +6230,7 @@ def markdown_editor(name: str, owner: str = "", value: str = "",
         right_panel = wx.Panel(sp)
         right_sz = wx.BoxSizer(wx.VERTICAL)
         right_panel.SetSizer(right_sz)
+
         editor = wx.TextCtrl(left_panel, value=value,
                              style=wx.TE_MULTILINE | wx.TE_PROCESS_TAB
                                    | wx.TE_BESTWRAP | wx.BORDER_NONE)
@@ -5450,9 +6245,11 @@ def markdown_editor(name: str, owner: str = "", value: str = "",
                              style=wx.TE_MULTILINE | wx.TE_PROCESS_TAB
                                    | wx.TE_BESTWRAP)
         rsz.Add(editor, 1, wx.EXPAND)
+
     _engine.widgets[name + ".__editor"] = editor
     if preview:
         _engine.widgets[name + ".__preview"] = prev
+
     def _refresh(_evt=None):
         src = editor.GetValue()
         html = _md_to_html(src)
@@ -5474,9 +6271,13 @@ def markdown_editor(name: str, owner: str = "", value: str = "",
     _engine.widgets[name] = root if not preview else sp
     _engine.widgets[name + ".__refresh"] = _refresh
     return _add_widget(root, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def markdown_editor_get(name: str) -> str:
     editor = _engine.widgets.get(name + ".__editor")
     return editor.GetValue() if isinstance(editor, wx.TextCtrl) else ""
+
+
 def markdown_editor_set(name: str, text: str) -> bool:
     editor = _engine.widgets.get(name + ".__editor")
     refresh = _engine.widgets.get(name + ".__refresh")
@@ -5486,12 +6287,16 @@ def markdown_editor_set(name: str, text: str) -> bool:
             refresh()
         return True
     return False
+
+
 def markdown_editor_refresh(name: str) -> bool:
     refresh = _engine.widgets.get(name + ".__refresh")
     if refresh:
         refresh()
         return True
     return False
+
+
 def markdown_editor_insert(name: str, snippet: str) -> bool:
     """Insert a markdown snippet at the cursor, wrapping the current selection."""
     editor = _engine.widgets.get(name + ".__editor")
@@ -5517,6 +6322,8 @@ def markdown_editor_insert(name: str, snippet: str) -> bool:
     editor.SetValue(new_text)
     editor.SetInsertionPoint(frm + len(snippet))
     return True
+
+
 def markdown_editor_export_html(name: str, path: str,
                                 full_page: bool = True) -> bool:
     src = markdown_editor_get(name)
@@ -5530,10 +6337,14 @@ def markdown_editor_export_html(name: str, path: str,
         return True
     except Exception:
         return False
+
+
 # ==============================================================================
 # Image viewer (zoom / pan / fit)
 # ==============================================================================
+
 # ---- Off-screen image generation (callers never touch wx) ------------------
+
 def _image_type_of(path: str, fmt: str = "") -> int:
     import os as _os
     ext = (fmt or _os.path.splitext(str(path))[1]).lower()
@@ -5542,8 +6353,11 @@ def _image_type_of(path: str, fmt: str = "") -> int:
             ".gif": wx.BITMAP_TYPE_GIF, ".tif": wx.BITMAP_TYPE_TIF,
             ".tiff": wx.BITMAP_TYPE_TIF, ".xpm": wx.BITMAP_TYPE_XPM,
             }.get(ext, wx.BITMAP_TYPE_PNG)
+
+
 def image_new(name: str, width: int, height: int, bg: str = "#ffffff") -> bool:
     """Create an off-screen drawing surface registered under `name`.
+
     Draw on it with image_line / image_rect / image_circle / image_text,
     then persist it with image_save(path) and release it with image_free().
     Coordinates are logical pixels (DPI-scaled automatically).
@@ -5560,6 +6374,8 @@ def image_new(name: str, width: int, height: int, bg: str = "#ffffff") -> bool:
         return True
     except Exception:
         return False
+
+
 def _image_dc_of(name: str):
     rec = _engine.images.get(name)
     if rec is None:
@@ -5568,11 +6384,15 @@ def _image_dc_of(name: str):
         return rec, wx.MemoryDC(rec["bmp"])
     except Exception:
         return None, None
+
+
 def _image_done(dc) -> None:
     try:
         dc.SelectObject(wx.NullBitmap)
     except Exception:
         pass
+
+
 def image_clear(name: str, color: str = "#ffffff") -> bool:
     rec, dc = _image_dc_of(name)
     if dc is None:
@@ -5584,6 +6404,8 @@ def image_clear(name: str, color: str = "#ffffff") -> bool:
         pass
     _image_done(dc)
     return True
+
+
 def image_line(name: str, x1: int, y1: int, x2: int, y2: int,
                color: str = "#000000", width: int = 1) -> bool:
     rec, dc = _image_dc_of(name)
@@ -5597,6 +6419,8 @@ def image_line(name: str, x1: int, y1: int, x2: int, y2: int,
         pass
     _image_done(dc)
     return True
+
+
 def image_rect(name: str, x: int, y: int, w: int, h: int,
                color: str = "#000000", fill: bool = False) -> bool:
     rec, dc = _image_dc_of(name)
@@ -5612,6 +6436,8 @@ def image_rect(name: str, x: int, y: int, w: int, h: int,
         pass
     _image_done(dc)
     return True
+
+
 def image_circle(name: str, x: int, y: int, r: int,
                  color: str = "#000000", fill: bool = False) -> bool:
     rec, dc = _image_dc_of(name)
@@ -5626,6 +6452,8 @@ def image_circle(name: str, x: int, y: int, r: int,
         pass
     _image_done(dc)
     return True
+
+
 def image_text(name: str, x: int, y: int, text: str, color: str = "#000000",
                font_size: int = 12, bold: bool = False) -> bool:
     rec, dc = _image_dc_of(name)
@@ -5641,6 +6469,8 @@ def image_text(name: str, x: int, y: int, text: str, color: str = "#000000",
         pass
     _image_done(dc)
     return True
+
+
 def image_save(name: str, path: str, fmt: str = "") -> bool:
     """Save a generated image to a file (type from the extension unless fmt
     is given, e.g. 'png'). Returns True on success."""
@@ -5651,9 +6481,13 @@ def image_save(name: str, path: str, fmt: str = "") -> bool:
         return bool(rec["bmp"].SaveFile(str(path), _image_type_of(path, fmt)))
     except Exception:
         return False
+
+
 def image_free(name: str) -> bool:
     """Release a generated image (frees its bitmap)."""
     return _engine.images.pop(name, None) is not None
+
+
 def image(name: str, owner: str = "", path: str = "",
           proportion: int = 0, expand: bool = False, border: int = 0,
           align: Optional[str] = None, scale: Optional[float] = None
@@ -5675,6 +6509,8 @@ def image(name: str, owner: str = "", path: str = "",
     w = wx.StaticBitmap(parent, bitmap=bmp)
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
+
+
 def _viewer_image_from_path(path: str) -> wx.Image:
     """Decode an image file to a wx.Image, trying the platform-independent
     wx.Image loader first and the wx.Bitmap fallback second. Returns an
@@ -5693,6 +6529,8 @@ def _viewer_image_from_path(path: str) -> wx.Image:
         except Exception:
             pass
     return wx.NullImage
+
+
 def image_viewer(name: str, owner: str = "", path: str = "",
                  proportion: int = 1, expand: bool = True,
                  border: int = 0, padx=None, pady=None) -> Optional[wx.lib.scrolledpanel.ScrolledPanel]:
@@ -5717,6 +6555,7 @@ def image_viewer(name: str, owner: str = "", path: str = "",
     _engine.widgets[name + ".__img"] = img
     _engine.widgets[name + ".__orig"] = orig
     _engine.widgets[name + ".__zoom"] = 1.0
+
     def _on_wheel(evt):
         rot = evt.GetWheelRotation()
         factor = 1.1 if rot > 0 else 1 / 1.1
@@ -5724,6 +6563,8 @@ def image_viewer(name: str, owner: str = "", path: str = "",
         evt.Skip()
     img.Bind(wx.EVT_MOUSEWHEEL, _on_wheel)
     return _add_widget(p, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def image_viewer_load(name: str, path: str) -> bool:
     orig = _viewer_image_from_path(path)
     if not orig.IsOk():
@@ -5736,6 +6577,8 @@ def image_viewer_load(name: str, path: str) -> bool:
         img.GetParent().Layout()
         return True
     return False
+
+
 def image_viewer_zoom(name: str, factor: float) -> bool:
     orig = _engine.widgets.get(name + ".__orig")
     img = _engine.widgets.get(name + ".__img")
@@ -5759,6 +6602,8 @@ def image_viewer_zoom(name: str, factor: float) -> bool:
     img.SetBitmap(bmp)
     img.GetParent().Layout()
     return True
+
+
 def image_viewer_fit(name: str) -> bool:
     orig = _engine.widgets.get(name + ".__orig")
     img = _engine.widgets.get(name + ".__img")
@@ -5785,14 +6630,19 @@ def image_viewer_fit(name: str) -> bool:
     img.SetBitmap(bmp)
     panel.Layout()
     return True
+
+
 def image_viewer_zoom_to(name: str, zoom: float) -> bool:
     cur = _engine.widgets.get(name + ".__zoom", 1.0)
     if cur <= 0:
         cur = 1.0
     return image_viewer_zoom(name, zoom / cur)
+
+
 # ==============================================================================
 # Property grid
 # ==============================================================================
+
 def property_grid(name: str, owner: str = "",
                   proportion: int = 1, expand: bool = True,
                   border: int = 0, padx=None, pady=None) -> Optional[Any]:
@@ -5807,6 +6657,8 @@ def property_grid(name: str, owner: str = "",
                                       | _propgrid.PG_TOOLBAR)
     _engine.widgets[name] = pg
     return _add_widget(pg, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def property_grid_add(name: str, label: str, value: Any,
                       category: Optional[str] = None,
                       kind: str = "text",
@@ -5842,6 +6694,8 @@ def property_grid_add(name: str, label: str, value: Any,
         return pg.Append(prop)
     except Exception:
         return None
+
+
 def property_grid_get(name: str, label: str) -> Any:
     pg = _engine.widgets.get(name)
     if pg is None:
@@ -5851,6 +6705,8 @@ def property_grid_get(name: str, label: str) -> Any:
         return p.GetValue() if p else None
     except Exception:
         return None
+
+
 def property_grid_values(name: str) -> Dict[str, Any]:
     pg = _engine.widgets.get(name)
     if pg is None:
@@ -5866,13 +6722,17 @@ def property_grid_values(name: str) -> Dict[str, Any]:
     except Exception:
         pass
     return out
+
+
 # ==============================================================================
 # Animated image (GIF)
 # ==============================================================================
+
 def animated_image(name: str, owner: str, path: str = "",
                     proportion: int = 0, expand: bool = False,
                     border: int = 0, play: bool = True, padx=None, pady=None) -> Optional[Any]:
     """Display and play an animated GIF (or other wx-supported animation).
+
     Only GIF/ANI have wx animation handlers: for any other file (PNG, JPEG,
     ...) this falls back to a static image instead of building an
     AnimationCtrl from an invalid animation."""
@@ -5896,6 +6756,8 @@ def animated_image(name: str, owner: str, path: str = "",
                             bitmap=wx.Bitmap(img) if img.IsOk() else wx.NullBitmap)
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 def animated_image_load(name: str, path: str, play: bool = True) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
@@ -5912,6 +6774,8 @@ def animated_image_load(name: str, path: str, play: bool = True) -> bool:
         return True
     except Exception:
         return False
+
+
 # ==============================================================================
 # Canvas / drawing
 # ==============================================================================
@@ -5919,8 +6783,10 @@ def animated_image_load(name: str, path: str, play: bool = True) -> bool:
 # The widget keeps a list of draw commands and replays them on each paint so
 # the image survives window resize / unhide. canvas_* helpers append to this
 # list (and force a repaint); canvas_clear empties it.
+
 class _Canvas(wx.Panel):
     """A double-buffered drawing panel that replays a command list on paint."""
+
     def __init__(self, parent, size=(200, 200), bg="#ffffff"):
         super().__init__(parent, style=wx.BORDER_NONE)
         try:
@@ -5945,6 +6811,7 @@ class _Canvas(wx.Panel):
         self.Bind(wx.EVT_MOTION, self._on_move)
         self.Bind(wx.EVT_RIGHT_DOWN, self._on_rclick)
         self.Bind(wx.EVT_LEFT_DCLICK, self._on_dclick)
+
     def _on_paint(self, _evt):
         dc = wx.AutoBufferedPaintDC(self)
         try:
@@ -5958,6 +6825,7 @@ class _Canvas(wx.Panel):
                 self._exec(dc, cmd)
             except Exception:
                 traceback.print_exc()
+
     def _exec(self, dc, cmd):
         op = cmd[0]
         if op == "line":
@@ -5994,31 +6862,40 @@ class _Canvas(wx.Panel):
             _, color = cmd
             dc.SetBackground(wx.Brush(_wx_colour(color)))
             dc.Clear()
+
     def _on_click(self, evt):
         if self._click_cb:
             _safe_callback(self._click_cb, self, evt.GetX(), evt.GetY())
         evt.Skip()
+
     def _on_move(self, evt):
         if self._move_cb:
             _safe_callback(self._move_cb, self, evt.GetX(), evt.GetY())
         evt.Skip()
+
     def _on_rclick(self, evt):
         if self._rclick_cb:
             _safe_callback(self._rclick_cb, self, evt.GetX(), evt.GetY())
         evt.Skip()
+
     def _on_dclick(self, evt):
         if self._dclick_cb:
             _safe_callback(self._dclick_cb, self, evt.GetX(), evt.GetY())
         evt.Skip()
+
     def add_cmd(self, cmd):
         self._cmds.append(cmd)
         self.Refresh()
+
     def set_cmds(self, cmds):
         self._cmds = list(cmds)
         self.Refresh()
+
     def clear_cmds(self, bg=None):
         self._cmds = [("clear", bg)] if bg else []
         self.Refresh()
+
+
 def canvas(name: str, owner: str = "", width: int = 200, height: int = 200,
            bg: str = "#ffffff", proportion: int = 0, expand: bool = False,
            border: int = 0, align: Optional[str] = None, fixed: bool = False,
@@ -6026,6 +6903,7 @@ def canvas(name: str, owner: str = "", width: int = 200, height: int = 200,
            on_click=None, on_move=None, on_right_click=None,
            on_double_click=None) -> Optional[wx.Panel]:
     """Create a drawing canvas (double-buffered wx.Panel) and register it.
+
     Draw with the canvas_* helpers (canvas_line, canvas_rect, canvas_circle,
     canvas_text, canvas_image, canvas_polygon, canvas_clear, canvas_font).
     Commands are replayed on every paint, so the picture survives resize.
@@ -6045,15 +6923,21 @@ def canvas(name: str, owner: str = "", width: int = 200, height: int = 200,
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, align, fixed,
                       padx=padx, pady=pady)
+
+
 def _canvas_of(name: str) -> Optional[_Canvas]:
     w = _engine.widgets.get(name)
     return w if isinstance(w, _Canvas) else None
+
+
 def canvas_clear(name: str, color: str = "#ffffff") -> bool:
     w = _canvas_of(name)
     if w is None:
         return False
     w.clear_cmds(color)
     return True
+
+
 def canvas_line(name: str, x1: int, y1: int, x2: int, y2: int,
                 color: str = "#000000", width: int = 1) -> bool:
     w = _canvas_of(name)
@@ -6061,6 +6945,8 @@ def canvas_line(name: str, x1: int, y1: int, x2: int, y2: int,
         return False
     w.add_cmd(("line", x1, y1, x2, y2, color, width))
     return True
+
+
 def canvas_rect(name: str, x: int, y: int, w: int, h: int,
                 color: str = "#000000", fill: bool = False) -> bool:
     cv = _canvas_of(name)
@@ -6068,7 +6954,11 @@ def canvas_rect(name: str, x: int, y: int, w: int, h: int,
         return False
     cv.add_cmd(("rect", x, y, w, h, color, fill))
     return True
+
+
 canvas_rect_outline = canvas_rect  # alias matching pybasic_gui naming
+
+
 def canvas_circle(name: str, x: int, y: int, r: int,
                   color: str = "#000000", fill: bool = False) -> bool:
     cv = _canvas_of(name)
@@ -6076,7 +6966,11 @@ def canvas_circle(name: str, x: int, y: int, r: int,
         return False
     cv.add_cmd(("circle", x, y, r, color, fill))
     return True
+
+
 canvas_circle_outline = canvas_circle
+
+
 def canvas_text(name: str, x: int, y: int, text: str,
                 color: str = "#000000") -> bool:
     cv = _canvas_of(name)
@@ -6084,6 +6978,8 @@ def canvas_text(name: str, x: int, y: int, text: str,
         return False
     cv.add_cmd(("text", x, y, text, color))
     return True
+
+
 def canvas_image(name: str, x: int, y: int, filepath: str) -> bool:
     cv = _canvas_of(name)
     if cv is None:
@@ -6096,6 +6992,8 @@ def canvas_image(name: str, x: int, y: int, filepath: str) -> bool:
         return True
     except Exception:
         return False
+
+
 def canvas_polygon(name: str, points: Sequence[Tuple[int, int]],
                    color: str = "#000000", fill: bool = True) -> bool:
     cv = _canvas_of(name)
@@ -6103,6 +7001,8 @@ def canvas_polygon(name: str, points: Sequence[Tuple[int, int]],
         return False
     cv.add_cmd(("polygon", list(points), color, fill))
     return True
+
+
 def canvas_font(name: str, face: str = "Consolas", size: int = 12) -> bool:
     cv = _canvas_of(name)
     if cv is None:
@@ -6115,33 +7015,44 @@ def canvas_font(name: str, face: str = "Consolas", size: int = 12) -> bool:
         return True
     except Exception:
         return False
+
+
 def canvas_on_click(name: str, callback: Callable) -> bool:
     cv = _canvas_of(name)
     if cv is None:
         return False
     cv._click_cb = callback
     return True
+
+
 def canvas_on_move(name: str, callback: Callable) -> bool:
     cv = _canvas_of(name)
     if cv is None:
         return False
     cv._move_cb = callback
     return True
+
+
 def canvas_on_right_click(name: str, callback: Callable) -> bool:
     cv = _canvas_of(name)
     if cv is None:
         return False
     cv._rclick_cb = callback
     return True
+
+
 def canvas_on_double_click(name: str, callback: Callable) -> bool:
     cv = _canvas_of(name)
     if cv is None:
         return False
     cv._dclick_cb = callback
     return True
+
+
 # ==============================================================================
 # Banner / hero text
 # ==============================================================================
+
 def banner(name: str, owner: str, title: str, subtitle: str = "",
            bg: str = "#1e293b", fg: str = "#ffffff",
            proportion: int = 0, expand: bool = True,
@@ -6170,9 +7081,12 @@ def banner(name: str, owner: str, title: str, subtitle: str = "",
         sz.Add(sub_lbl, 0, wx.LEFT | wx.BOTTOM, 10)
     _engine.widgets[name] = p
     return _add_widget(p, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
 # ==============================================================================
 # Universal property system
 # ==============================================================================
+
 def _set_prop_safe(w: Any, prop: str, value: Any) -> bool:
     p = prop.lower()
     try:
@@ -6250,6 +7164,7 @@ def _set_prop_safe(w: Any, prop: str, value: Any) -> bool:
         if isinstance(w, wx.ListCtrl):
             if p == "column_width" and isinstance(value, (tuple, list)):
                 w.SetColumnWidth(int(value[0]), int(value[1])); return True
+
         # generic properties
         if p in ("text", "label", "caption", "title"):
             if isinstance(w, wx.ToggleButton):
@@ -6349,11 +7264,15 @@ def _set_prop_safe(w: Any, prop: str, value: Any) -> bool:
     except Exception as e:
         print(f"[yabgui] set_prop error on '{prop}': {e}")
         return False
+
+
 def _name_of(w: Any) -> str:
     for n, obj in _engine.widgets.items():
         if obj is w:
             return n
     return ""
+
+
 def set_prop(name: str, prop: str, value: Any) -> bool:
     # widget-specific dispatch first
     if name in _engine.widgets and prop.lower() in ("markdown", "src"):
@@ -6376,17 +7295,22 @@ def set_prop(name: str, prop: str, value: Any) -> bool:
         _engine.widgets[name].SetBitmap(bmp); return True
     if name in _engine.widgets and prop.lower() in ("zoom",) and name + ".__img" in _engine.widgets:
         return image_viewer_zoom_to(name, float(value))
+
     w = _engine.widgets.get(name)
     if w is None and name in _engine.frames:
         return window_set(name, prop, value)
     if w is None:
         return False
     return _set_prop_safe(w, prop, value)
+
+
 def set_props(name: str, **kwargs: Any) -> bool:
     ok = True
     for k, v in kwargs.items():
         ok = set_prop(name, k, v) and ok
     return ok
+
+
 def _get_prop_safe(w: Any, prop: str) -> Any:
     p = prop.lower()
     try:
@@ -6422,6 +7346,7 @@ def _get_prop_safe(w: Any, prop: str) -> Any:
                 return w.GetCellValue(w.GetGridCursorRow(), w.GetGridCursorCol())
             if p in ("selection", "selected"):
                 return (w.GetGridCursorRow(), w.GetGridCursorCol())
+
         if p in ("text", "label", "caption", "title"):
             if isinstance(w, wx.ToggleButton):
                 return w.GetValue()
@@ -6471,6 +7396,8 @@ def _get_prop_safe(w: Any, prop: str) -> Any:
     except Exception:
         pass
     return None
+
+
 def get_prop(name: str, prop: str) -> Any:
     # PATCHED: rating-aware get_prop — resolve rating's 'value' from storage.
     try:
@@ -6495,21 +7422,37 @@ def get_prop(name: str, prop: str) -> Any:
     if w is None:
         return None
     return _get_prop_safe(w, prop)
+
+
 def get_props(name: str, *props: str) -> Dict[str, Any]:
     return {p: get_prop(name, p) for p in props}
+
+
 def widget_get(name: str) -> Any:
     """Return the underlying wx object for a named widget."""
     return _engine.widgets.get(name)
+
+
 def widget_set_value(name: str, value: Any) -> bool:
     return set_prop(name, "value", value)
+
+
 def widget_get_value(name: str) -> Any:
     return get_prop(name, "value")
+
+
 def widget_enable(name: str, enabled: bool = True) -> bool:
     return set_prop(name, "enabled", enabled)
+
+
 def widget_show(name: str, shown: bool = True) -> bool:
     return set_prop(name, "visible", shown)
+
+
 def widget_focus(name: str) -> bool:
     return set_prop(name, "focus", True)
+
+
 def widget_destroy(name: str) -> bool:
     w = _engine.widgets.pop(name, None)
     if w is None:
@@ -6523,19 +7466,25 @@ def widget_destroy(name: str) -> bool:
     except Exception:
         pass
     return True
+
+
 # ==============================================================================
 # Data binding & validation
 # ==============================================================================
+
 def bind_value(widget_name: str, variable: Dict[str, Any], key: str,
                event: str = "textchange") -> None:
     """Two-way bind a widget's value to a dict key."""
     w = _engine.widgets.get(widget_name)
     if w is None:
         return
+
     def _to_widget(value):
         _set_prop_safe(w, "value", value)
+
     def _to_var(evt):
         variable[key] = _get_prop_safe(w, "value")
+
     evt = EVENT_MAP.get(event.lower())
     if evt is not None:
         try:
@@ -6544,20 +7493,28 @@ def bind_value(widget_name: str, variable: Dict[str, Any], key: str,
             pass
     variable[key] = _get_prop_safe(w, "value")
     variable[f"__to_widget__{key}"] = _to_widget
+
+
 def sync_to_widget(variable: Dict[str, Any], key: str) -> None:
     """Push variable[key] back to the bound widget."""
     fn = variable.get(f"__to_widget__{key}")
     if fn:
         fn(variable.get(key))
+
+
 def read_form(*widget_names: str) -> Dict[str, Any]:
     """Return {widget_name: value} for the given widgets."""
     return {n: get_prop(n, "value") for n in widget_names}
+
+
 def write_form(values: Dict[str, Any]) -> bool:
     """Apply a {widget_name: value} mapping."""
     ok = True
     for name, val in values.items():
         ok = set_prop(name, "value", val) and ok
     return ok
+
+
 def validate(*checks: Tuple[str, Callable[[Any], bool], str]) -> Tuple[bool, List[str]]:
     """Validate widget values. checks = [(widget, predicate, error_msg), ...]."""
     errors = []
@@ -6576,6 +7533,8 @@ def validate(*checks: Tuple[str, Callable[[Any], bool], str]) -> Tuple[bool, Lis
             except Exception:
                 pass
     return (len(errors) == 0, errors)
+
+
 def validators():
     """Return a dict of common validator callables for use with validate()."""
     import re as _re
@@ -6589,30 +7548,44 @@ def validators():
         "min_len": lambda n: (lambda v: len(str(v or "")) >= n),
         "max_len": lambda n: (lambda v: len(str(v or "")) <= n),
     }
+
+
 def _is_int(v) -> bool:
     try:
         int(v); return True
     except (ValueError, TypeError):
         return False
+
+
 def _is_float(v) -> bool:
     try:
         float(v); return True
     except (ValueError, TypeError):
         return False
+
+
 # ==============================================================================
 # Events
 # ==============================================================================
+
 class _PayloadEvent(wx.PyEvent):
     """A custom event carrying an arbitrary Python payload."""
+
     _etype = wx.NewEventType()
+
     def __init__(self, payload: Any = None) -> None:
         super().__init__()
         self.SetEventType(self._etype)
         self.payload = payload
+
     def Clone(self) -> "_PayloadEvent":  # noqa: N802 - wx naming
         return _PayloadEvent(self.payload)
+
+
 # Register the custom event binder under 'user'
 EVENT_MAP["user"] = wx.PyEventBinder(_PayloadEvent._etype, 1)
+
+
 def bind(name: str, event_name: str, handler: Callable[..., None],
          id: Optional[int] = None) -> bool:
     evt = EVENT_MAP.get(event_name.lower())
@@ -6633,6 +7606,8 @@ def bind(name: str, event_name: str, handler: Callable[..., None],
     except Exception as e:
         print(f"[yabgui] bind error: {e}")
         return False
+
+
 def unbind(name: str, event_name: str) -> bool:
     evt = EVENT_MAP.get(event_name.lower())
     target = _engine.widgets.get(name) or _engine.frames.get(name) \
@@ -6644,6 +7619,8 @@ def unbind(name: str, event_name: str) -> bool:
         return True
     except Exception:
         return False
+
+
 def emit(name: str, payload: Any = None) -> bool:
     """Fire the custom 'user' event on a widget (thread-safe via wx.PostEvent)."""
     w = _engine.widgets.get(name) or _engine.frames.get(name) \
@@ -6655,23 +7632,32 @@ def emit(name: str, payload: Any = None) -> bool:
         return True
     except Exception:
         return False
+
+
 def on(name: str, handler: Callable[..., None]) -> bool:
     """Shortcut: bind the custom 'user' event on a widget."""
     return bind(name, "user", handler)
+
+
 def block_events(name: str) -> None:
     """Temporarily stop a widget from firing events (use with restore_events)."""
     w = _engine.widgets.get(name) or _engine.views.get(name) \
         or _engine.frames.get(name)
     if w is not None and hasattr(w, "SetEvtHandlerEnabled"):
         w.SetEvtHandlerEnabled(False)
+
+
 def restore_events(name: str) -> None:
     w = _engine.widgets.get(name) or _engine.views.get(name) \
         or _engine.frames.get(name)
     if w is not None and hasattr(w, "SetEvtHandlerEnabled"):
         w.SetEvtHandlerEnabled(True)
+
+
 # ==============================================================================
 # Dialogs
 # ==============================================================================
+
 def alert(message: str, title: str = "Alert", alert_type: str = "info") -> int:
     styles = {
         "info": wx.OK | wx.ICON_INFORMATION,
@@ -6681,8 +7667,12 @@ def alert(message: str, title: str = "Alert", alert_type: str = "info") -> int:
         "okcancel": wx.OK | wx.CANCEL | wx.ICON_QUESTION,
     }
     return wx.MessageBox(message, title, styles.get(alert_type, wx.OK | wx.ICON_INFORMATION))
+
+
 def confirm(message: str, title: str = "Confirm") -> bool:
     return wx.MessageBox(message, title, wx.YES_NO | wx.ICON_QUESTION) == wx.YES
+
+
 def yes_no_cancel(message: str, title: str = "Confirm",
                   default: str = "yes") -> str:
     """Three-way question dialog. Returns 'yes', 'no' or 'cancel'."""
@@ -6697,12 +7687,18 @@ def yes_no_cancel(message: str, title: str = "Confirm",
     if res == wx.NO:
         return "no"
     return "cancel"
+
+
 def ask_yes_no_cancel(message: str, title: str = "Confirm",
                       default: str = "yes") -> str:
     """Alias for yes_no_cancel (kept for discoverability)."""
     return yes_no_cancel(message, title, default)
+
+
 def ask_ok_cancel(message: str, title: str = "Confirm") -> int:
     return wx.MessageBox(message, title, wx.OK | wx.CANCEL | wx.ICON_QUESTION)
+
+
 def input_dialog(prompt: str, title: str = "Input", default_value: str = "",
                  owner: Optional[str] = None,
                  password: bool = False,
@@ -6718,9 +7714,13 @@ def input_dialog(prompt: str, title: str = "Input", default_value: str = "",
     val = dlg.GetValue() if dlg.ShowModal() == wx.ID_OK else None
     dlg.Destroy()
     return val
+
+
 def password_dialog(prompt: str = "Password:", title: str = "Password",
                      owner: Optional[str] = None) -> Optional[str]:
     return input_dialog(prompt, title, "", owner, password=True)
+
+
 def number_dialog(prompt: str = "Enter a number:", title: str = "Number",
                   default: float = 0, min_val: float = -1e9,
                   max_val: float = 1e9,
@@ -6736,6 +7736,8 @@ def number_dialog(prompt: str = "Enter a number:", title: str = "Number",
     val = dlg.GetValue() if dlg.ShowModal() == wx.ID_OK else None
     dlg.Destroy()
     return float(val) if val is not None else None
+
+
 def choice_dialog(message: str, title: str = "Choose",
                   choices: Sequence[str] = (),
                   owner: Optional[str] = None) -> Optional[str]:
@@ -6745,6 +7747,8 @@ def choice_dialog(message: str, title: str = "Choose",
     val = dlg.GetStringSelection() if dlg.ShowModal() == wx.ID_OK else None
     dlg.Destroy()
     return val
+
+
 def multi_choice_dialog(message: str, title: str = "Choose",
                         choices: Sequence[str] = (),
                         owner: Optional[str] = None) -> List[str]:
@@ -6756,10 +7760,14 @@ def multi_choice_dialog(message: str, title: str = "Choose",
         out = [choices[i] for i in sels if 0 <= i < len(choices)]
     dlg.Destroy()
     return out
+
+
 def list_dialog(message: str, title: str, items: Sequence[str],
                 owner: Optional[str] = None) -> Optional[str]:
     """Single-selection list picker (alias of choice_dialog)."""
     return choice_dialog(message, title, items, owner)
+
+
 def file_open_dialog(message: str = "Open File",
                      wildcard: str = "All files (*.*)|*.*",
                      default_dir: str = "", owner: Optional[str] = None,
@@ -6782,6 +7790,8 @@ def file_open_dialog(message: str = "Open File",
         return path
     dlg.Destroy()
     return None
+
+
 def file_save_dialog(message: str = "Save File",
                      wildcard: str = "All files (*.*)|*.*",
                      default_file: str = "", default_dir: str = "",
@@ -6793,6 +7803,8 @@ def file_save_dialog(message: str = "Save File",
     path = dlg.GetPath() if dlg.ShowModal() == wx.ID_OK else None
     dlg.Destroy()
     return path
+
+
 def dir_dialog(message: str = "Choose Folder", default_dir: str = "",
                owner: Optional[str] = None,
                new_dir_button: bool = True) -> Optional[str]:
@@ -6804,6 +7816,8 @@ def dir_dialog(message: str = "Choose Folder", default_dir: str = "",
     path = dlg.GetPath() if dlg.ShowModal() == wx.ID_OK else None
     dlg.Destroy()
     return path
+
+
 def color_dialog(title: str = "Choose Colour", initial: Any = "#ffffff",
                  owner: Optional[str] = None,
                  alpha: bool = False) -> Optional[wx.Colour]:
@@ -6822,6 +7836,8 @@ def color_dialog(title: str = "Choose Colour", initial: Any = "#ffffff",
         return col
     dlg.Destroy()
     return None
+
+
 def font_dialog(title: str = "Choose Font",
                 owner: Optional[str] = None,
                 initial: Optional[wx.Font] = None,
@@ -6839,6 +7855,8 @@ def font_dialog(title: str = "Choose Font",
         return font
     dlg.Destroy()
     return None
+
+
 def progress_dialog(title: str = "Working", message: str = "",
                     max_value: int = 100,
                     owner: Optional[str] = None,
@@ -6855,11 +7873,15 @@ def progress_dialog(title: str = "Working", message: str = "",
         style |= wx.PD_ESTIMATED_TIME
     return wx.ProgressDialog(title, message, maximum=max_value,
                              parent=fr, style=style)
+
+
 def progress_dialog_update(dlg: wx.ProgressDialog, value: int,
                            message: str = "") -> bool:
     """Returns False if the user clicked Cancel."""
     cont, skip = dlg.Update(value, message)
     return cont
+
+
 def modal_dialog(title: str = "Dialog", size: Tuple[int, int] = (400, 300),
                  builder: Optional[Callable[[str], None]] = None,
                  owner: Optional[str] = None,
@@ -6867,6 +7889,7 @@ def modal_dialog(title: str = "Dialog", size: Tuple[int, int] = (400, 300),
                  default_button: str = "ok"
                  ) -> str:
     """Create a modal dialog with its own view name.
+
     `builder(view_name)` is called so the caller can add children to the body.
     `buttons` is a list of (id, label) pairs rendered left-to-right at the
     bottom. Returns the id of the button that closed the dialog (or 'cancel').
@@ -6880,12 +7903,14 @@ def modal_dialog(title: str = "Dialog", size: Tuple[int, int] = (400, 300),
     panel.SetSizer(content_sizer)
     _engine.views[name] = panel
     _engine.sizers[name] = content_sizer
+
     # Let the builder populate the body first (top of the panel).
     if builder:
         try:
             builder(name)
         except Exception:
             traceback.print_exc()
+
     # Then build the button row at the bottom.
     bs = wx.BoxSizer(wx.HORIZONTAL)
     bs.AddStretchSpacer()
@@ -6904,6 +7929,7 @@ def modal_dialog(title: str = "Dialog", size: Tuple[int, int] = (400, 300),
             dlg.EndModal(_id)
         b.Bind(wx.EVT_BUTTON, _end)
     content_sizer.Add(bs, 0, wx.EXPAND | wx.TOP, 8)
+
     outer = wx.BoxSizer(wx.VERTICAL)
     outer.Add(panel, 1, wx.EXPAND)
     dlg.SetSizer(outer)
@@ -6915,6 +7941,8 @@ def modal_dialog(title: str = "Dialog", size: Tuple[int, int] = (400, 300),
         if wxid == result:
             return bid
     return "cancel"
+
+
 def about_dialog(name: str = "My App", version: str = "1.0",
                  description: str = "", copyright_: str = "",
                  license_: str = "", website: str = "",
@@ -6940,6 +7968,8 @@ def about_dialog(name: str = "My App", version: str = "1.0",
         except Exception:
             pass
     wx.adv.AboutBox(info)
+
+
 def splash(name: str, owner: Optional[str] = None, image_path: str = "",
            milliseconds: int = 2000) -> Optional[wx.adv.SplashScreen]:
     """Show a splash screen for `milliseconds` ms."""
@@ -6956,7 +7986,10 @@ def splash(name: str, owner: Optional[str] = None, image_path: str = "",
         return None
     _engine.widgets[name] = sp
     return sp
+
+
 # ---- Wizard ----------------------------------------------------------------
+
 def wizard_create(name: str, owner: Optional[str] = None,
                   title: str = "Wizard",
                   bitmap: Optional[str] = None) -> Optional[Any]:
@@ -6968,6 +8001,8 @@ def wizard_create(name: str, owner: Optional[str] = None,
     _engine.widgets[name] = wiz
     _engine.widgets[name + ".__pages"] = []
     return wiz
+
+
 def wizard_add_page(name: str, title: str = "",
                     builder: Optional[Callable[[str], None]] = None
                     ) -> Optional[Any]:
@@ -6996,6 +8031,8 @@ def wizard_add_page(name: str, title: str = "",
             traceback.print_exc()
     page.GetSizer().Fit(page)
     return page
+
+
 def wizard_run(name: str) -> bool:
     """Run the wizard modally; returns True if completed (Finish pressed)."""
     wiz = _engine.widgets.get(name)
@@ -7003,7 +8040,10 @@ def wizard_run(name: str) -> bool:
     if wiz is None or not pages:
         return False
     return bool(wiz.RunWizard(pages[0]))
+
+
 # ---- Toast / notification --------------------------------------------------
+
 def toast(title: str, message: str = "", icon: str = "info",
           timeout: int = 5) -> bool:
     """Show a desktop notification (best-effort; platform dependent)."""
@@ -7015,17 +8055,24 @@ def toast(title: str, message: str = "", icon: str = "info",
         return bool(n.Show(timeout))
     except Exception:
         return False
+
+
 def notify(title: str, message: str = "", icon: str = "info") -> bool:
     return toast(title, message, icon)
+
+
 # ==============================================================================
 # Find / Replace
 # ==============================================================================
+
 def _find_flags_to_kwargs(flags: int) -> Dict[str, bool]:
     return {
         "case": bool(flags & wx.FR_MATCHCASE),
         "whole": bool(flags & wx.FR_WHOLEWORD),
         "down": bool(flags & wx.FR_DOWN) if hasattr(wx, "FR_DOWN") else True,
     }
+
+
 def _highlight_match(w, start, length) -> None:
     """Show a find match with a visible indicator highlight (drawn even when
     the editor does not have keyboard focus)."""
@@ -7041,6 +8088,8 @@ def _highlight_match(w, start, length) -> None:
         w.IndicatorFillRange(start, length)
     except Exception:
         pass
+
+
 def _do_find(target_name: str, query: str, flags: int,
              replace_str: Optional[str] = None, replace_all: bool = False
              ) -> int:
@@ -7097,6 +8146,8 @@ def _do_find(target_name: str, query: str, flags: int,
             w.ShowPosition(idx)
         matches = 1
     return matches
+
+
 def _do_replace(target_name: str, query: str, flags: int,
                 replace_str: str) -> int:
     w = _engine.widgets.get(target_name)
@@ -7120,10 +8171,13 @@ def _do_replace(target_name: str, query: str, flags: int,
     w.SetSelection(frm, frm + len(replace_str))
     _highlight_match(w, frm, len(replace_str))
     return 1
+
+
 def find_replace_dialog(target_name: str, title: str = "Find / Replace",
                         replace: bool = True,
                         owner: Optional[str] = None) -> Optional[wx.FindReplaceDialog]:
     """Open the built-in Find / Replace dialog bound to a text widget.
+
     `target_name` may be a TextCtrl, RichTextCtrl, or the markdown editor's
     underlying editor (use `name + '.__editor'`).
     """
@@ -7147,24 +8201,31 @@ def find_replace_dialog(target_name: str, title: str = "Find / Replace",
     dlg = wx.FindReplaceDialog(parent, fr, title, dlg_style)
     _engine.widgets[target_name + ".__frdlg"] = dlg
     _engine.find_target = target_name
+
     bound = _engine.widgets.get(target_name + ".__frbound", False)
     if not bound:
+
         def _h_find(evt):
             tgt = _engine.find_data and _engine.find_target
             _do_find(tgt, evt.GetFindString(), evt.GetFlags())
+
         def _h_next(evt):
             _do_find(_engine.find_target, evt.GetFindString(), evt.GetFlags())
+
         def _h_replace(evt):
             _do_replace(_engine.find_target, evt.GetFindString(),
                         evt.GetFlags(), evt.GetReplaceString())
+
         def _h_replace_all(evt):
             _do_find(_engine.find_target, evt.GetFindString(), evt.GetFlags(),
                      replace_str=evt.GetReplaceString(), replace_all=True)
+
         def _h_close(evt):
             dlg = _engine.widgets.get(_engine.find_target + ".__frdlg")
             if dlg:
                 dlg.Destroy()
                 _engine.widgets.pop(_engine.find_target + ".__frdlg", None)
+
         parent.Bind(wx.EVT_FIND, _h_find)
         parent.Bind(wx.EVT_FIND_NEXT, _h_next)
         parent.Bind(wx.EVT_FIND_REPLACE, _h_replace)
@@ -7175,6 +8236,8 @@ def find_replace_dialog(target_name: str, title: str = "Find / Replace",
                                                          _h_replace, _h_replace_all, _h_close)
     dlg.Show()
     return dlg
+
+
 def find_in_text(target_name: str, query: str, case: bool = False,
                  whole_word: bool = False, down: bool = True) -> bool:
     """Programmatic find in a text widget (no dialog)."""
@@ -7188,6 +8251,8 @@ def find_in_text(target_name: str, query: str, case: bool = False,
     if whole_word:
         flags |= wx.FR_WHOLEWORD
     return _do_find(target_name, query, flags) > 0
+
+
 def replace_in_text(target_name: str, query: str, replacement: str,
                     case: bool = False, whole_word: bool = False,
                     all_: bool = True) -> int:
@@ -7198,9 +8263,12 @@ def replace_in_text(target_name: str, query: str, replacement: str,
         flags |= wx.FR_WHOLEWORD
     return _do_find(target_name, query, flags, replace_str=replacement,
                     replace_all=all_)
+
+
 # ==============================================================================
 # Clipboard
 # ==============================================================================
+
 def clipboard_set_text(text: str) -> bool:
     """Copy text to the system clipboard."""
     try:
@@ -7212,6 +8280,8 @@ def clipboard_set_text(text: str) -> bool:
     except Exception:
         return False
     return False
+
+
 def clipboard_get_text() -> str:
     """Read text from the system clipboard (or '')."""
     try:
@@ -7225,6 +8295,8 @@ def clipboard_get_text() -> str:
     except Exception:
         pass
     return ""
+
+
 def clipboard_clear() -> bool:
     try:
         if wx.TheClipboard.Open():
@@ -7236,6 +8308,8 @@ def clipboard_clear() -> bool:
     except Exception:
         pass
     return False
+
+
 def clipboard_set_image(path: str) -> bool:
     try:
         bmp = wx.Bitmap(path, wx.BITMAP_TYPE_ANY)
@@ -7249,19 +8323,25 @@ def clipboard_set_image(path: str) -> bool:
     except Exception:
         pass
     return False
+
+
 # ==============================================================================
 # Drag & drop
 # ==============================================================================
+
 class _FileDropTarget(wx.FileDropTarget):
     def __init__(self, callback: Callable[[List[str]], None]) -> None:
         super().__init__()
         self._cb = callback
+
     def OnDropFiles(self, x, y, filenames):  # noqa: N802 - wx naming
         try:
             self._cb(list(filenames))
         except Exception:
             traceback.print_exc()
         return True
+
+
 def file_drop_target(name: str, callback: Callable[[List[str]], None]) -> bool:
     """Make a widget accept dragged files; callback receives the list of paths."""
     w = _engine.widgets.get(name) or _engine.views.get(name)
@@ -7271,26 +8351,34 @@ def file_drop_target(name: str, callback: Callable[[List[str]], None]) -> bool:
     w.SetDropTarget(dt)
     _engine.drop_targets[name] = dt
     return True
+
+
 def text_drop_target(name: str, callback: Callable[[str], None]) -> bool:
     """Make a widget accept dragged text."""
     w = _engine.widgets.get(name) or _engine.views.get(name)
     if w is None or not hasattr(w, "SetDropTarget"):
         return False
+
     class _TxtDrop(wx.TextDropTarget):
         def __init__(self, cb: Callable[[str], None]) -> None:
             super().__init__()
             self._cb = cb
+
         def OnDropText(self, x, y, text):  # noqa: N802
             try:
                 self._cb(text)
             except Exception:
                 traceback.print_exc()
             return True
+
     w.SetDropTarget(_TxtDrop(callback))
     return True
+
+
 # ==============================================================================
 # System tray icon
 # ==============================================================================
+
 def tray_icon(name: str, icon_path: str, tooltip: str = "",
               on_left_click: Optional[Callable] = None,
               on_right_click: Optional[Callable] = None,
@@ -7310,6 +8398,7 @@ def tray_icon(name: str, icon_path: str, tooltip: str = "",
         tbi.Bind(wx.adv.EVT_TASKBAR_RIGHT_DOWN, _wrap_cb(on_right_click))
     if menu_name:
         m = _engine.menus.get(menu_name)
+
         def _right(evt):
             if m is not None:
                 tbi.PopupMenu(m)
@@ -7319,12 +8408,16 @@ def tray_icon(name: str, icon_path: str, tooltip: str = "",
         tbi.Bind(wx.adv.EVT_TASKBAR_RIGHT_DOWN, _right)
     _engine.tray_icons[name] = tbi
     return tbi
+
+
 def tray_set_icon(name: str, icon_path: str, tooltip: str = "") -> bool:
     tbi = _engine.tray_icons.get(name)
     if tbi is None or not (icon_path and os.path.exists(icon_path)):
         return False
     tbi.SetIcon(wx.Icon(icon_path), tooltip)
     return True
+
+
 def tray_remove(name: str) -> bool:
     tbi = _engine.tray_icons.pop(name, None)
     if tbi is None:
@@ -7332,6 +8425,8 @@ def tray_remove(name: str) -> bool:
     tbi.RemoveIcon()
     tbi.Destroy()
     return True
+
+
 def tray_notify(name: str, title: str, message: str,
                 flags: int = 0) -> bool:
     tbi = _engine.tray_icons.get(name)
@@ -7341,17 +8436,22 @@ def tray_notify(name: str, title: str, message: str,
         return bool(tbi.ShowBalloon(title, message, flags=flags or wx.ICON_INFORMATION))
     except Exception:
         return False
+
+
 # ==============================================================================
 # Busy cursor
 # ==============================================================================
+
 class _BusyScope:
     def __init__(self, busy: bool = True) -> None:
         self._busy = busy
         self._was = False
+
     def __enter__(self):
         if self._busy:
             wx.BeginBusyCursor()
         return self
+
     def __exit__(self, *exc):
         if self._busy:
             try:
@@ -7359,6 +8459,8 @@ class _BusyScope:
             except Exception:
                 pass
         return False
+
+
 def busy(on: bool = True) -> _BusyScope:
     """Show / hide the hourglass cursor. Use as a context manager or call busy(False)."""
     if on:
@@ -7368,9 +8470,12 @@ def busy(on: bool = True) -> _BusyScope:
     except Exception:
         pass
     return _BusyScope(False)
+
+
 # ==============================================================================
 # Timers & threads
 # ==============================================================================
+
 def after(ms: int, fn: Callable[[], None]) -> wx.Timer:
     """Run fn once after ms milliseconds (main thread)."""
     app = _engine.ensure_app()
@@ -7379,6 +8484,7 @@ def after(ms: int, fn: Callable[[], None]) -> wx.Timer:
     # Do NOT filter the Bind by id -- a wx.Timer event carries the timer's id
     # and an id-filtered Bind never matches, so the callback never fires.
     timer = wx.Timer()
+
     def _once(evt):
         try:
             _safe_callback(fn, evt)
@@ -7391,10 +8497,13 @@ def after(ms: int, fn: Callable[[], None]) -> wx.Timer:
             except Exception:
                 pass
             _engine.timers.pop(f"once_{timer_id}", None)
+
     timer.Bind(wx.EVT_TIMER, _once)
     timer.Start(ms, oneShot=True)
     _engine.timers[f"once_{timer_id}"] = timer
     return timer
+
+
 def every(ms: int, fn: Callable[[], None]) -> wx.Timer:
     """Run fn every ms milliseconds until returned timer is stopped."""
     app = _engine.ensure_app()
@@ -7403,15 +8512,19 @@ def every(ms: int, fn: Callable[[], None]) -> wx.Timer:
     # Do NOT filter the Bind by id -- a wx.Timer event carries the timer's id
     # and an id-filtered Bind never matches, so the callback never fires.
     timer = wx.Timer()
+
     def _tick(evt):
         try:
             _safe_callback(fn, evt)
         except Exception:
             traceback.print_exc()
+
     timer.Bind(wx.EVT_TIMER, _tick)
     timer.Start(ms)
     _engine.timers[f"every_{timer_id}"] = timer
     return timer
+
+
 def stop_timer(timer: wx.Timer) -> None:
     try:
         timer.Stop()
@@ -7421,6 +8534,8 @@ def stop_timer(timer: wx.Timer) -> None:
     for key, t in list(_engine.timers.items()):
         if t is timer:
             _engine.timers.pop(key, None)
+
+
 def call_later(fn: Callable[[], None], seconds: float = 0.0) -> None:
     """Thread-safe: dispatch fn to the main UI thread after seconds."""
     if seconds <= 0:
@@ -7430,18 +8545,22 @@ def call_later(fn: Callable[[], None], seconds: float = 0.0) -> None:
             time.sleep(seconds)
             wx.CallAfter(fn)
         threading.Thread(target=_later, daemon=True).start()
+
+
 def run_worker(fn: Callable[..., Any], *args: Any,
                on_done: Optional[Callable[[Any], None]] = None,
                on_error: Optional[Callable[[BaseException], None]] = None,
                on_progress: Optional[Callable[[Any], None]] = None,
                name: str = "yab-worker", daemon: bool = True) -> threading.Thread:
     """Run fn in a background thread; callbacks are dispatched via wx.CallAfter.
+
     fn may take a `progress` callable as keyword arg if on_progress is given.
     """
     progress = None
     if on_progress:
         def progress(value: Any) -> None:
             wx.CallAfter(on_progress, value)
+
     def _wrapper():
         try:
             kwargs = {}
@@ -7457,18 +8576,26 @@ def run_worker(fn: Callable[..., Any], *args: Any,
             return
         if on_done:
             wx.CallAfter(on_done, result)
+
     t = threading.Thread(target=_wrapper, name=name, daemon=daemon)
     t.start()
     _engine.threads.append(t)
     return t
+
+
 def is_worker_alive(thread: threading.Thread) -> bool:
     return bool(thread and thread.is_alive())
+
+
 def ui(fn: Callable[..., Any], *args: Any) -> None:
     """Dispatch a call to the main UI thread (alias for wx.CallAfter)."""
     wx.CallAfter(fn, *args)
+
+
 # ==============================================================================
 # Refresh / layout
 # ==============================================================================
+
 def refresh(name: Optional[str] = None) -> None:
     names = [name] if name else list(_engine.views.keys()) + list(_engine.frames.keys())
     for n in names:
@@ -7485,16 +8612,25 @@ def refresh(name: Optional[str] = None) -> None:
             fr.Layout()
             if getattr(fr, "_yab_autofit", False):
                 _autofit_tracked(fr)
+
+
 def refresh_all() -> None:
     refresh()
+
+
 def layout(owner: str) -> None:
     refresh(owner)
+
+
 def fit_window(name: str) -> None:
     """Fit a window to its GUI elements (both grow and shrink)."""
     window_autofit(name, grow_only=False)
+
+
 # ==============================================================================
 # Persistence: state, geometry, settings
 # ==============================================================================
+
 def save_state(path: str = "app_state.json",
                widget_names: Optional[Iterable[str]] = None) -> bool:
     data = dict(_engine.app_state)
@@ -7507,6 +8643,8 @@ def save_state(path: str = "app_state.json",
             if v is not None and not isinstance(v, (wx.Window, wx.Sizer, wx.Colour, wx.Font)):
                 data[f"{name}.{key}"] = v
     return _save_json(path, data)
+
+
 def load_state(path: str = "app_state.json") -> bool:
     data = _load_json(path)
     if not data:
@@ -7519,25 +8657,40 @@ def load_state(path: str = "app_state.json") -> bool:
         else:
             _engine.app_state[key] = val
     return True
+
+
 def set_state(key: str, value: Any) -> None:
     _engine.app_state[key] = value
+
+
 def get_state(key: str, default: Any = None) -> Any:
     return _engine.app_state.get(key, default)
+
+
 def settings_set(key: str, value: Any, path: str = "settings.json") -> bool:
     _engine.settings[key] = value
     return _save_json(path, _engine.settings)
+
+
 def settings_get(key: str, default: Any = None, path: str = "settings.json") -> Any:
     if not _engine.settings:
         _engine.settings = _load_json(path)
     return _engine.settings.get(key, default)
+
+
 def settings_load(path: str = "settings.json") -> Dict[str, Any]:
     _engine.settings = _load_json(path)
     return dict(_engine.settings)
+
+
 def settings_save(path: str = "settings.json") -> bool:
     return _save_json(path, _engine.settings)
+
+
 # ==============================================================================
 # Theme system
 # ==============================================================================
+
 THEMES: Dict[str, Dict[str, Any]] = {
     "light": {
         "window": "#ffffff", "panel": "#f5f5f5", "text": "#1f2937",
@@ -7556,8 +8709,12 @@ THEMES: Dict[str, Dict[str, Any]] = {
         "disabled": "#9c8a64", "accent": "#a3580d", "border": "#cbb787",
     },
 }
+
+
 def register_theme(name: str, palette: Dict[str, Any]) -> None:
     THEMES[name] = dict(palette)
+
+
 def theme_apply(theme: str = "light", owner: Optional[str] = None) -> bool:
     """Apply a named theme to one window or every frame."""
     pal = THEMES.get(theme)
@@ -7573,6 +8730,7 @@ def theme_apply(theme: str = "light", owner: Optional[str] = None) -> bool:
         targets = list(_engine.frames.values())
     if not targets:
         return False
+
     def _walk(win: wx.Window) -> None:
         try:
             if isinstance(win, (wx.Panel,)):
@@ -7585,55 +8743,89 @@ def theme_apply(theme: str = "light", owner: Optional[str] = None) -> bool:
                 _walk(child)
         except Exception:
             pass
+
     for fr in targets:
         _walk(fr)
         fr.Refresh()
         fr.Update()
     return True
+
+
 def theme_get() -> str:
     return _engine.theme
+
+
 def theme_palette(theme: str) -> Dict[str, Any]:
     return dict(THEMES.get(theme, THEMES["light"]))
+
+
 def dark_mode(on: bool = True) -> bool:
     return theme_apply("dark" if on else "light")
+
+
 # ==============================================================================
 # Re-exports & misc
 # ==============================================================================
+
 def frame(name: str) -> Optional[wx.Frame]:
     return _engine.frames.get(name)
+
+
 def widget(name: str) -> Any:
     return _engine.widgets.get(name)
+
+
 def view(name: str) -> Optional[wx.Window]:
     return _engine.views.get(name)
+
+
 def sizer(name: str) -> Optional[wx.Sizer]:
     s = _engine.sizers.get(name)
     return s if isinstance(s, wx.Sizer) else None
+
+
 def all_widgets() -> Dict[str, Any]:
     return dict(_engine.widgets)
+
+
 def all_views() -> Dict[str, wx.Window]:
     return dict(_engine.views)
+
+
 def all_frames() -> Dict[str, wx.Frame]:
     return dict(_engine.frames)
+
+
 def names() -> List[str]:
     return list(_engine.widgets.keys())
+
+
 def dump_tree() -> str:
     """Debug helper: dump the window/panel hierarchy."""
     out = []
+
     def walk(win: wx.Window, depth: int = 0) -> None:
         out.append("  " * depth + f"{win.__class__.__name__} ({win.GetId()})")
         for child in win.GetChildren():
             walk(child, depth + 1)
+
     for name, fr in _engine.frames.items():
         out.append(f"[Frame:{name}]")
         walk(fr)
     return "\n".join(out)
+
+
 def engine() -> _Engine:
     """Expose the engine (advanced use)."""
     return _engine
+
+
 # Backward-compat aliases ------------------------------------------------
 _get_frame_for_view = _get_frame_for
 frame_get = window_get
 frame_set = window_set
+
+
 def _demo_assets() -> Dict[str, str]:
     """Generate the demo's PNG assets at runtime (no shipped binaries)."""
     import tempfile
@@ -7643,6 +8835,7 @@ def _demo_assets() -> Dict[str, str]:
     except Exception:
         return {}
     paths: Dict[str, str] = {}
+
     def _save(key: str, bmp: wx.Bitmap) -> None:
         p = os.path.join(d, key + ".png")
         try:
@@ -7650,6 +8843,7 @@ def _demo_assets() -> Dict[str, str]:
                 paths[key] = p
         except Exception:
             pass
+
     splash_bmp = wx.Bitmap(260, 150)
     dc = wx.MemoryDC(splash_bmp)
     dc.SetBackground(wx.Brush(wx.Colour(30, 41, 59)))
@@ -7662,6 +8856,7 @@ def _demo_assets() -> Dict[str, str]:
     dc.DrawText("Loading widgets...", 32, 104)
     dc.SelectObject(wx.NullBitmap)
     _save("splash", splash_bmp)
+
     photo = wx.Bitmap(320, 200)
     dc = wx.MemoryDC(photo)
     dc.SetBackground(wx.Brush(wx.Colour(14, 165, 233)))
@@ -7678,17 +8873,21 @@ def _demo_assets() -> Dict[str, str]:
     dc.SelectObject(wx.NullBitmap)
     _save("photo", photo)
     return paths
+
+
 def _demo():
     """A tour of the yabgui API. Run `python yabgui.py` to launch it."""
     window_open(name="Main", title="YAB Professional GUI API", size=(1180, 760))
     window_restore_geometry(name="Main")
     assets = _demo_assets()
+
     # ---- Menu bar ---------------------------------------------------------
     def _on_open(evt):
         path = file_open_dialog("Open", "All files (*.*)|*.*")
         if path:
             recent_files_add(path=path, on_open=lambda p: alert(f"Reopen {p}"))
             statusbar_set("Main", f"Opened: {os.path.basename(path)}", 0)
+
     def _on_export(evt):
         path = file_save_dialog("Export", "CSV (*.csv)|*.csv", default_file="data.csv")
         if not path:
@@ -7697,6 +8896,7 @@ def _demo():
             alert("Exported to " + path, alert_type="info")
         else:
             alert("Export failed", alert_type="error")
+
     menu(name="file", owner="Main", label="&File")
     menu_item(name="mi_open", owner="file", text="&Open...\tCtrl+O", handler=_on_open)
     menu_item(name="mi_save", owner="file", text="&Save...\tCtrl+S",
@@ -7705,6 +8905,7 @@ def _demo():
     menu_item(name="mi_export", owner="file", text="&Export data table as CSV...", handler=_on_export)
     menu_item(name="sep2", owner="file", text="-", kind="separator")
     menu_item(name="mi_quit", owner="file", text="E&xit\tCtrl+Q", handler=lambda e: quit_app())
+
     menu(name="edit", owner="Main", label="&Edit")
     menu_item(name="mi_find", owner="edit", text="&Find / Replace...\tCtrl+F",
               handler=lambda e: find_replace_dialog("md_editor.__editor"))
@@ -7715,6 +8916,7 @@ def _demo():
               handler=lambda e: clipboard_set_text(get_prop("md_editor", "markdown") or ""))
     menu_item(name="mi_paste", owner="edit", text="&Paste\tCtrl+V",
               handler=lambda e: alert(f"Pasted: {clipboard_get_text()[:60]}"))
+
     menu(name="view", owner="Main", label="&View")
     menu_item(name="mi_light", owner="view", text="Theme: &Light", kind="radio", checked=True,
               handler=lambda e: theme_apply("light", "Main"))
@@ -7733,6 +8935,7 @@ def _demo():
               handler=lambda e: alert(f"Menus in bar: "
                                       f"{menubar_get('__default__', 'Main').GetMenuCount()}"))
     menubar_attach("__default__", "Main")  # explicit (re)attach of the demo bar
+
     menu(name="dialog", owner="Main", label="&Dialogs")
     menu_item(name="mi_alert", owner="dialog", text="&Alert", handler=lambda e: alert("Hello from yabgui!"))
     menu_item(name="mi_confirm", owner="dialog", text="&Confirm (yes/no)", handler=lambda e: alert(
@@ -7758,16 +8961,19 @@ def _demo():
                   "Professional declarative GUI API for wxPython.",
                   copyright_="\u00a9 2026", website="https://example.com",
                   developers=["yabgui team"]))
+
     menu(name="help", owner="Main", label="&Help")
     menu_item(name="mi_help", owner="help", text="&Contents\tF1",
               handler=lambda e: tabview_select("tabs", "Markdown"))
     menu_item(name="mi_wizard", owner="help", text="Run &Wizard",
               handler=_demo_wizard)
+
     # Recent files submenu
     recent_files_init(name="recent", owner="Main", label="&Recent Files", max_items=8,
                       on_open=lambda p: alert(f"Open recent: {p}"))
     recent_files_add(path="/home/z/my-project/download/yabgui.py",
                      on_open=lambda p: alert(f"Open recent: {p}"))
+
     # ---- Toolbar ----------------------------------------------------------
     toolbar(name="tb", owner="Main", style="flat")
     toolbar_button(name="tbi_new", owner="tb", text="New", bitmap_kind="new",
@@ -7793,10 +8999,13 @@ def _demo():
                        get_prop("tbi_theme", "selected").lower(), "Main"))
     toolbar_label(name="tbi_lbl", owner="tb", text="Ready")
     toolbar_realize("tb")
+
     # ---- Status bar -------------------------------------------------------
     statusbar(owner="Main", fields=3, widths=[-2, 120, 120], text="Ready")
+
     # ---- Tabs -------------------------------------------------------------
     tabview(name="tabs", owner="Main", proportion=1, expand=True, border=6)
+
     # === Tab 1: Form & validation =========================================
     tabview_add(name="tab_form", owner="tabs", text="Form")
     panel_scrolled(name="form_scroll", owner="tab_form", proportion=1, expand=True)
@@ -7857,6 +9066,7 @@ def _demo():
                f"DOB: {datepicker_value('dp_dob')}\n"
                f"Agree: {get_prop('chk_agree','checked')}\n"
                f"Rating: {rating_get('rt_experience')}"))
+
     def _do_validate():
         v = validators()
         ok, errs = validate(
@@ -7869,12 +9079,14 @@ def _demo():
             stepper_set("st_steps", 2)
         else:
             alert("\n".join(errs), title="Validation", alert_type="error")
+
     # === Tab 2: Data + tree + folder ======================================
     tabview_add(name="tab_data", owner="tabs", text="Data")
     splitter(name="sp_data", owner="tab_data", proportion=1, expand=True, min_pane=160)
     splitter_add(name="sp_tree", owner="sp_data", orientation="vertical")
     splitter_add(name="sp_right", owner="sp_data", orientation="vertical")
     splitter_split(name="sp_data", sash_position=280)
+
     panel(name="tree_panel", owner="sp_tree", proportion=1, expand=True)
     heading(name="tree_h", owner="tree_panel", text="Explorer", level=3, border=4)
     treebox(name="tree", owner="tree_panel", hide_root=True,
@@ -7887,6 +9099,7 @@ def _demo():
     tree_add(name="tree", owner="node_img", item_name="node_img_p", text="photo.png")
     tree_add(name="tree", owner="", item_name="node_code", text="Code")
     tree_add(name="tree", owner="node_code", item_name="node_code_y", text="yabgui.py")
+
     # context menu for the tree
     context_menu(name="tree_ctx")
     context_menu_item(name="ctx_open", owner="tree_ctx", text="Open",
@@ -7896,6 +9109,7 @@ def _demo():
     context_menu_item(name="ctx_del", owner="tree_ctx", text="Delete", kind="normal",
                       handler=lambda e: alert("Delete"))
     bind_context_menu(name="tree_ctx", owner="tree")
+
     # Data table with sort + filter
     panel(name="dt_panel", owner="sp_right", proportion=1, expand=True)
     box(name="dt_tools", owner="dt_panel", orientation="horizontal", expand=True, border=4)
@@ -7914,12 +9128,14 @@ def _demo():
                    "Main", f"Row: {listctrl_row('dt', listctrl_selected('dt'))}", 2),
                on_dclick=lambda e: alert(f"Activated: {listctrl_row('dt', listctrl_selected('dt'))}"))
     listctrl_autosize(name="dt")
+
     # === Tab 2b: Grid + Spreadsheet ======================================
     tabview_add(name="tab_sheets", owner="tabs", text="Sheets")
     splitter(name="sp_sheets", owner="tab_sheets", proportion=1, expand=True, min_pane=200)
     splitter_add(name="sh_left", owner="sp_sheets", orientation="vertical")
     splitter_add(name="sh_right", owner="sp_sheets", orientation="vertical")
     splitter_split(name="sp_sheets", sash_position=560)
+
     heading(name="sh_h1", owner="sh_left", text="Data grid (grid_ctrl)", level=3, border=4)
     grid_ctrl(name="sh_grid", owner="sh_left", rows=8, cols=5,
               col_labels=["Item", "Qty", "Price", "Total", "Notes"],
@@ -7932,6 +9148,7 @@ def _demo():
         ["Thing", "1", "129.00", "129.00", "clearance"],
     ])
     grid_ctrl_autosize("sh_grid")
+
     heading(name="sh_h2", owner="sh_right", text="Spreadsheet (formulas)", level=3, border=4)
     box(name="sheet_tools", owner="sh_right", orientation="horizontal", expand=True, border=4)
     def _add_totals(evt):
@@ -7959,6 +9176,7 @@ def _demo():
     sheet_set("sheet", "B3", "=AVG(A1:A5)")
     sheet_set("sheet", "B4", "=MIN(A1:A5)")
     sheet_set("sheet", "B5", "=MAX(A1:A5)")
+
     # === Tab 3: Markdown editor + HTML viewer ============================
     tabview_add(name="tab_md", owner="tabs", text="Markdown")
     box(name="md_tools", owner="tab_md", orientation="horizontal", expand=True, border=4)
@@ -7969,6 +9187,7 @@ def _demo():
     button(name="md_export", owner="md_tools", text="Export HTML", on_click=_export_md)
     markdown_editor(name="md_editor", owner="tab_md", value=_DEMO_MD, preview=True,
                     on_change=lambda s: statusbar_set("Main", f"{len(s)} chars", 0))
+
     # === Tab 4: HTML viewer ==============================================
     tabview_add(name="tab_html", owner="tabs", text="HTML")
     box(name="html_tools", owner="tab_html", orientation="horizontal", expand=True, border=4)
@@ -7984,6 +9203,7 @@ def _demo():
     htmlview(name="html_text", owner="tab_html", html=_DEMO_HTML,
              on_link=lambda href: alert(f"Link clicked: {href}"),
              proportion=1, expand=True)
+
     # === Tab 4b: Rich text / editor / viewers ============================
     tabview_add(name="tab_docs", owner="tabs", text="Docs")
     panel_scrolled(name="docs_scroll", owner="tab_docs", proportion=1, expand=True, border=8)
@@ -8017,6 +9237,7 @@ def _demo():
                     proportion=1, expand=True, border=4)
         except Exception:
             print("[yabgui] demo: webview unavailable, skipping")
+
     # === Tab 4c: Media / graphics ========================================
     tabview_add(name="tab_media", owner="tabs", text="Media")
     panel_scrolled(name="media_scroll", owner="tab_media", proportion=1, expand=True, border=8)
@@ -8047,6 +9268,7 @@ def _demo():
         property_grid_add("pg", "Name", "yabgui", category="App")
         property_grid_add("pg", "Version", "1.0", category="App")
         property_grid_add("pg", "Dark mode", False, category="Appearance", kind="bool")
+
     # === Tab 5: Widgets showcase ==========================================
     tabview_add(name="tab_widgets", owner="tabs", text="Widgets")
     panel_scrolled(name="wscroll", owner="tab_widgets", proportion=1, expand=True, border=8)
@@ -8065,6 +9287,7 @@ def _demo():
     fontpicker(name="pk_font", owner="pk_form", border=4)
     text(name="pk_lbl_file", owner="pk_form", text="File", bold=True, border=4)
     filepicker(name="pk_file", owner="pk_form", kind="open", border=4)
+
     static_box(name="sb_indicators", owner="wscroll", label="Indicators", expand=True, border=4)
     panel(name="ind_panel", owner="sb_indicators", orientation="horizontal", expand=True, border=6)
     slider(name="ind_slider", owner="ind_panel", min_val=0, max_val=100, value=42,
@@ -8085,6 +9308,7 @@ def _demo():
             spinner_state["on"] = True
             set_prop("ind_spin_toggle", "text", "Stop spinner")
     button(name="ind_spin_toggle", owner="ind_panel", text="Stop spinner", on_click=_toggle_spinner)
+
     static_box(name="sb_misc", owner="wscroll", label="Misc", expand=True, border=4)
     panel(name="misc_panel", owner="sb_misc", orientation="vertical", expand=True, border=6)
     status_light(name="led_ok", owner="misc_panel", on=True, label="Connected",
@@ -8109,6 +9333,7 @@ def _demo():
            on_click=lambda e: toast("yabgui", "Hello from the system tray!"))
     button(name="btn_yes_no_cancel", owner="misc_panel", text="Yes / No / Cancel", border=6,
            on_click=lambda e: alert(f"You chose: {yes_no_cancel('Save your work before exiting?')}"))
+
     static_box(name="sb_layouts", owner="wscroll", label="Layouts", expand=True, border=4)
     panel(name="lay_panel", owner="sb_layouts", orientation="vertical", expand=True, border=6)
     text(name="lay_lbl_grid", owner="lay_panel",
@@ -8150,6 +9375,7 @@ def _demo():
     text(name="lay_cb_t1", owner=_cb1, text="Choicebook page A", border=8)
     _cb2 = choicebook_add(name="lay_cb_p2", owner="lay_cb", text="Choice B")
     text(name="lay_cb_t2", owner=_cb2, text="Choicebook page B", border=8)
+
     static_box(name="sb_controls", owner="wscroll", label="Controls", expand=True, border=4)
     panel(name="ctl_panel", owner="sb_controls", orientation="vertical", expand=True, border=6)
     box(name="ctl_row1", owner="ctl_panel", orientation="horizontal", expand=True, border=4)
@@ -8195,34 +9421,47 @@ def _demo():
     date_range_picker(name="ctl_range", owner="ctl_row5", border=4)
     button(name="ctl_child", owner="ctl_panel", text="Open child window", border=6,
            on_click=lambda e: child_window("win_child", "Main", title="Child window"))
+
     # ---- Lifecycle / geometry persistence --------------------------------
     on_close(lambda: (window_save_geometry("Main"),
                       save_state(),
                       settings_save()))
+
     # ---- Keyboard shortcuts ----------------------------------------------
     shortcut("Main", "Ctrl+H", lambda e: theme_apply("dark" if theme_get() == "light" else "light", "Main"))
     shortcut("Main", "F11", lambda e: window_set("Main", "fullscreen",
                                                  not window_get("Main", "fullscreen")))
+
     statusbar_set("Main", "Ready - explore the menus and tabs", 0)
     run()
+
+
 _DEMO_MD = """# Markdown Editor
+
 Type **markdown** on the left and see the *rendered* HTML on the right.
+
 ## Features
+
 - Bold (`**b**`), italic (`*i*`), `code`, ~~strike~~
 - Headings, lists, tables, blockquotes
 - Live preview with Find/Replace (Ctrl+F)
+
 > This is a blockquote.
+
 | Widget      | Status |
 |-------------|--------|
 | Markdown    | OK     |
 | HTML viewer | OK     |
 | Find/Replace| OK     |
+
 ```python
 import yabgui as g
 g.alert("Hello, world!")
 ```
+
 Press **Ctrl+F** to open Find / Replace.
 """
+
 _DEMO_HTML = """<h1>HTML Viewer</h1>
 <p>This is a <b>wx.html.HtmlWindow</b> with <i>history</i> and
 <a href="https://www.wxpython.org">external links</a>.</p>
@@ -8231,6 +9470,8 @@ _DEMO_HTML = """<h1>HTML Viewer</h1>
 <table border="1" cellpadding="4"><tr><th>A</th><th>B</th></tr>
 <tr><td>1</td><td>2</td></tr></table>
 """
+
+
 def _slow_task(progress=None):
     """Demo worker: sleeps 2s, reports progress, returns a string."""
     for i in range(1, 6):
@@ -8238,6 +9479,8 @@ def _slow_task(progress=None):
         if progress:
             progress(i * 20)
     return "done at " + time.strftime("%H:%M:%S")
+
+
 def _demo_wizard():
     """Run a quick 3-page wizard from the Help menu."""
     wiz_name = "wiz"
@@ -8270,26 +9513,38 @@ def _demo_wizard():
     finished = wizard_run(wiz_name)
     if finished:
         alert("Wizard completed!", alert_type="info")
+
+
+
 # PATCHED: _RatingEvent is defined once, not per click.
 class _RatingEvent:
     """Lightweight stand-in for a wx.CommandEvent emitted by rating() clicks."""
+
     def __init__(self, panel, value: int) -> None:
         self._panel = panel
         self.value = int(value)
+
     def GetEventObject(self):
         return self._panel
+
     def GetInt(self) -> int:
         return self.value
+
     def GetString(self) -> str:
         return str(self.value)
+
     def GetEventType(self):
         try:
             return wx.wxEVT_COMMAND_BUTTON_CLICKED
         except Exception:
             return None
+
     def Skip(self, *a, **kw) -> None:
         return None
+
+
 # ---- PATCHED: choicebook / listbook page helpers --------------------------
+
 def _book_add(name: str, owner: str, text: str, orientation: str = "vertical") -> str:
     """Shared page-adder for Choicebook and Listbook."""
     nb = _engine.widgets.get(owner)
@@ -8311,14 +9566,19 @@ def _book_add(name: str, owner: str, text: str, orientation: str = "vertical") -
     except Exception:
         pass
     return name
+
+
 def choicebook_add(name: str, owner: str = "", text: str = "",
                    orientation: str = "vertical") -> str:
     """Append a page to a Choicebook; returns the page's view name."""
     return _book_add(name, owner, text, orientation)
+
+
 def listbook_add(name: str, owner: str = "", text: str = "",
                  orientation: str = "vertical",
                  bitmap: Optional[str] = None) -> str:
     """Append a page to a Listbook; returns the page's view name.
+
     Bitmaps are added to the book's small ImageList and referenced by index
     (AddPage takes imageId=, not bitmap=).
     """
@@ -8353,6 +9613,8 @@ def listbook_add(name: str, owner: str = "", text: str = "",
     except Exception:
         pass
     return name
+
+
 def book_select(name: str, index: int) -> bool:
     """Select a page on a Choicebook or Listbook by index."""
     nb = _engine.widgets.get(name)
@@ -8360,9 +9622,12 @@ def book_select(name: str, index: int) -> bool:
         nb.SetSelection(index)
         return True
     return False
+
+
 def book_count(name: str) -> int:
     nb = _engine.widgets.get(name)
     return nb.GetPageCount() if isinstance(nb, (wx.Choicebook, wx.Listbook)) else 0
+
 def _install_set_prop_refresh() -> None:
     """Idempotent: wrap set_prop so any change triggers a Refresh().
     Called from _engine.ensure_app() on first app creation and once at
@@ -8374,6 +9639,7 @@ def _install_set_prop_refresh() -> None:
     if cur is None or getattr(cur, "_yab_refreshed", False):
         return
     _orig_set_prop = cur
+
     def _wrapped_set_prop(*a, **kw):
         r = _orig_set_prop(*a, **kw)
         # Refresh the widget if we can find it. Best-effort: some props
@@ -8395,6 +9661,8 @@ def _install_set_prop_refresh() -> None:
         return r
     _wrapped_set_prop._yab_refreshed = True
     globals()["set_prop"] = _wrapped_set_prop
+
+
 # Install immediately if set_prop already exists; ensure_app calls it again
 # (safely, idempotently) on first app creation to cover the case where
 # set_prop is defined later in the file.
@@ -8403,4 +9671,4 @@ try:
 except Exception:
     pass
 if __name__ == "__main__":
-    _demo()
+    _demo()
