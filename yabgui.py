@@ -3674,6 +3674,8 @@ def treelist_add(name: str, parent_item: str = "", item_name: str = "",
         return None
     if parent_item:
         parent_id = _engine.widgets.get(parent_item)
+        if parent_id is None and hasattr(parent_item, "IsOk"):
+            parent_id = parent_item  # an item object was passed directly
     else:
         # No parent given: append under the tree's root item if it exists.
         parent_id = w.GetRootItem() if hasattr(w, "GetRootItem") else None
@@ -8161,7 +8163,7 @@ def after(ms: int, fn: Callable[[], None]) -> wx.Timer:
 
     def _once(evt):
         try:
-            fn()
+            _safe_callback(fn, evt)
         except Exception:
             traceback.print_exc()
         finally:
@@ -8189,7 +8191,7 @@ def every(ms: int, fn: Callable[[], None]) -> wx.Timer:
 
     def _tick(evt):
         try:
-            fn()
+            _safe_callback(fn, evt)
         except Exception:
             traceback.print_exc()
 
