@@ -622,9 +622,10 @@ SUB RunFile(E)
         RETURN
     END IF
     SaveTab(N)
-    PRINT("Run: " + State["tabs"][N]["path"])
+    Cmd = "Run: python pylua.py " + State["tabs"][N]["path"]
+    PRINT(Cmd)
+    G.statusbar_set("win", Cmd, 0)
     SP.Popen([SYS.executable, SYS.argv[0], State["tabs"][N]["path"]])
-    G.statusbar_set("win", "Running ${BaseTitle(N)}...", 0)
 END SUB
 
 SUB RunJitFile(E)
