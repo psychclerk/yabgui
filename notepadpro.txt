@@ -32,7 +32,8 @@ import time AS TIME
 # State
 # ----------------------------------------------------------------------------
 State = {"next": 0, "active": 0, "order": [], "tabs": {}, "wrap": true,
-         "plugins": {}, "langmode": "auto"}
+         "plugins": {}, "langmode": "auto", "linenums": true, "bps": false,
+         "fold": false}
 FuncLines = {}          # function name -> 0-based line (active tab)
 WILDCARD = "Text files (*.txt)|*.txt|All files (*.*)|*.*"
 
@@ -680,6 +681,37 @@ SUB AboutApp(E)
     G.alert("Notepad Pro\n\nA multi-tab text editor written in the pylua\nBASIC dialect, built entirely with the yabgui API.\n\nTabs, toolbar, function navigator, search bar,\nstatus bar - no wx code anywhere.", "About Notepad Pro")
 END SUB
 
+SUB ToggleLinenums(E)
+    State["linenums"] = NOT State["linenums"]
+    FOR I = 0, TabCount() - 1 DO
+        G.editor_set_linenums(State["tabs"][State["order"][I]]["ed"], State["linenums"])
+    END FOR
+END SUB
+
+SUB ToggleFold(E)
+    State["fold"] = NOT State["fold"]
+    FOR I = 0, TabCount() - 1 DO
+        G.editor_set_fold(State["tabs"][State["order"][I]]["ed"], State["fold"])
+    END FOR
+END SUB
+
+SUB ToggleBps(E)
+    State["bps"] = NOT State["bps"]
+    FOR I = 0, TabCount() - 1 DO
+        G.editor_set_breakpoints(State["tabs"][State["order"][I]]["ed"], State["bps"])
+    END FOR
+END SUB
+
+SUB ToggleNav(E)
+    State["nav_shown"] = NOT State["nav_shown"]
+    IF State["nav_shown"] THEN
+        G.splitter_split("main", int(G.window_get("win", "size")[0] * 0.85),
+                         mode="vertical")
+    ELSE
+        G.splitter_unsplit("main")
+    END IF
+END SUB
+
 # ----------------------------------------------------------------------------
 # Tab change handler
 # ----------------------------------------------------------------------------
@@ -743,7 +775,14 @@ G.menu_item("miFind", "mSearch", "&Find / Replace...\tCtrl+F", ShowFind)
 
 G.menu("mView", "win", "&View")
 G.menu_item("miWrap", "mView", "&Word Wrap", ToggleWrap, kind="check", checked=true)
-G.menu_item("miRescan", "mView", "&Rescan Functions\tF4", RescanNow)
+G.menu_item("miNav", "mView", "Function &Navigator", ToggleNav, kind="check", checked=true)
+G.menu_item("miLinenums", "mView", "Line &Numbers", ToggleLinenums,
+            kind="check", checked=true)
+G.menu_item("miFold", "mView", "Code &Folding", ToggleFold,
+            kind="check", checked=false)
+G.menu_item("miBps", "mView", "&Breakpoints", ToggleBps,
+            kind="check", checked=false)
+G.menu_item("miRescan", "mView", "Rescan &Functions\tF4", RescanNow)
 
 G.menu("mHelp", "win", "&Help")
 G.menu_item("miAbout", "mHelp", "&About", AboutApp)
