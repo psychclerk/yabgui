@@ -6424,19 +6424,29 @@ def property_grid_values(name: str) -> Dict[str, Any]:
 def animated_image(name: str, owner: str, path: str = "",
                     proportion: int = 0, expand: bool = False,
                     border: int = 0, play: bool = True, padx=None, pady=None) -> Optional[Any]:
-    """Display and play an animated GIF (or other wx-supported animation)."""
+    """Display and play an animated GIF (or other wx-supported animation).
+
+    Only GIF/ANI have wx animation handlers: for any other file (PNG, JPEG,
+    ...) this falls back to a static image instead of building an
+    AnimationCtrl from an invalid animation."""
     parent = _engine.views.get(owner)
     if not parent:
         return None
     ani = wx.adv.Animation()
+    loaded = False
     if path and os.path.exists(path):
         try:
-            ani.LoadFile(path)
+            loaded = bool(ani.LoadFile(path)) and ani.IsOk()
         except Exception:
-            pass
-    w = wx.adv.AnimationCtrl(parent, anim=ani)
-    if play and ani.IsOk():
-        w.Play()
+            loaded = False
+    if loaded:
+        w = wx.adv.AnimationCtrl(parent, anim=ani)
+        if play:
+            w.Play()
+    else:
+        img = _viewer_image_from_path(path)
+        w = wx.StaticBitmap(parent,
+                            bitmap=wx.Bitmap(img) if img.IsOk() else wx.NullBitmap)
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
 
@@ -6445,9 +6455,12 @@ def animated_image_load(name: str, path: str, play: bool = True) -> bool:
     w = _engine.widgets.get(name)
     if w is None:
         return False
+    if not isinstance(w, wx.adv.AnimationCtrl):
+        return image_viewer_load(name, path) if hasattr(_engine.widgets.get(name), "SetBitmap") else False
     ani = wx.adv.Animation()
     try:
-        ani.LoadFile(path)
+        if not (ani.LoadFile(path) and ani.IsOk()):
+            return False
         w.SetAnimation(ani)
         if play:
             w.Play()
@@ -8543,8 +8556,6 @@ def _demo():
     window_open(name="Main", title="YAB Professional GUI API", size=(1180, 760))
     window_restore_geometry(name="Main")
     assets = _demo_assets()
-    splash(name="splash", owner="Main", image_path=assets.get("splash", ""),
-           milliseconds=1200)
 
     # ---- Menu bar ---------------------------------------------------------
     def _on_open(evt):
@@ -8922,7 +8933,8 @@ def _demo():
          bold=True, border=4)
     image_viewer(name="imgv", owner="media_scroll", path=assets.get("photo", ""),
                  proportion=1, expand=True, border=6)
-    text(name="media_lbl_anim", owner="media_scroll", text="Animated image", bold=True, border=4)
+    text(name="media_lbl_anim", owner="media_scroll",
+         text="Animated image (static for non-GIF files)", bold=True, border=4)
     animated_image(name="anim", owner="media_scroll", path=assets.get("photo", ""),
                    play=False, border=6)
     if _HAS_PROPGRID:
