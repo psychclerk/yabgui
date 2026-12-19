@@ -622,6 +622,7 @@ SUB RunFile(E)
         RETURN
     END IF
     SaveTab(N)
+    PRINT("Run: " + State["tabs"][N]["path"])
     SP.Popen([SYS.executable, SYS.argv[0], State["tabs"][N]["path"]])
     G.statusbar_set("win", "Running ${BaseTitle(N)}...", 0)
 END SUB
@@ -771,7 +772,7 @@ G.toolbar_button("tb_paste", "tb", "Paste", NULL, DoPaste, "Paste (Ctrl+V)", "bu
 G.toolbar_button("tb_sep3", "tb", "", NULL, NULL, "", "separator")
 G.toolbar_button("tb_run", "tb", "Run", NULL, RunFile, "Run this file (F5)", "button", "execute")
 G.toolbar_button("tb_jit", "tb", "Run JIT", NULL, RunJitFile, "Run transpiled (jit)", "button", "run")
-G.toolbar_button("tb_silent", "tb", "Silent", NULL, RunSilentFile, "Run without console output", "button", "home")
+G.toolbar_button("tb_silent", "tb", "Silent", NULL, RunSilentFile, "Run without console output", "button", "stop")
 G.toolbar_button("tb_sep4", "tb", "", NULL, NULL, "", "separator")
 G.toolbar_button("tb_find", "tb", "Find", NULL, ShowFind, "Find / Replace (Ctrl+F)", "button", "find")
 
