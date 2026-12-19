@@ -1722,6 +1722,18 @@ def tabview_text(name: str, index: int) -> str:
     return nb.GetPageText(index) if isinstance(nb, wx.Notebook) else ""
 
 
+def tabview_set_text(name: str, index: int, text: str) -> bool:
+    """Rename the tab at `index` (e.g. to show a modified marker)."""
+    nb = _engine.widgets.get(name)
+    if isinstance(nb, wx.Notebook) and 0 <= index < nb.GetPageCount():
+        try:
+            nb.SetPageText(int(index), str(text))
+            return True
+        except Exception:
+            return False
+    return False
+
+
 def listbook(name: str, owner: str = "", proportion: int = 1,
              expand: bool = True, border: int = 0, padx=None, pady=None) -> Optional[Any]:
     """Notebook variant that shows page list on the left (iconic on some OS)."""

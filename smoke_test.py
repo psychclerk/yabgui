@@ -430,6 +430,18 @@ def editor_wrap_check():
     g.window_close("WrapWin")
 check("editor_set_wrap word/none/guards", editor_wrap_check)
 
+def tabview_set_text_check():
+    g.window_open(name="TvWin", title="Tabs")
+    g.tabview("tv", owner="TvWin")
+    g.tabview_add("tv_p1", "tv", text="Alpha")
+    g.tabview_add("tv_p2", "tv", text="Beta")
+    assert g.tabview_text("tv", 0) == "Alpha"
+    assert g.tabview_set_text("tv", 0, "Alpha *") is True
+    assert g.tabview_text("tv", 0) == "Alpha *"
+    assert g.tabview_set_text("tv", 9, "Nope") is False
+    g.window_close("TvWin")
+check("tabview_set_text rename + guards", tabview_set_text_check)
+
 
 
 fails = [r for r in results if r[1] == "FAIL"]
