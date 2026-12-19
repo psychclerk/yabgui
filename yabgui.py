@@ -2872,6 +2872,7 @@ def masked_input(name: str, owner: str, mask: str = "",
     parent = _engine.views.get(owner)
     if not parent:
         return None
+    before = set(parent.GetChildren())
     try:
         import wx.lib.masked as _masked
         w = _masked.Ctrl(parent, -1, value=value, mask=mask or "",
@@ -2882,6 +2883,15 @@ def masked_input(name: str, owner: str, mask: str = "",
             except Exception:
                 pass
     except Exception:
+        # masked.Ctrl builds its control inside `parent` before validating the
+        # mask; on a bad mask it raises and leaves that half-built, empty
+        # textbox behind (visibly an extra textbox on the line). Destroy it.
+        for orphan in list(parent.GetChildren()):
+            if orphan not in before:
+                try:
+                    orphan.Destroy()
+                except Exception:
+                    pass
         w = wx.TextCtrl(parent, value=value)
         if placeholder:
             try:
@@ -4505,6 +4515,240 @@ def grid_ctrl_from_csv(name: str, path: str, has_header: bool = False) -> int:
             if i < w.GetNumberCols():
                 w.SetColLabelValue(i, str(lbl))
     return loaded
+
+
+# ---- Spreadsheet (formula grid) ---------------------------------------------
+
+def _col_letters(i: int) -> str:
+    """0 -> 'A', 25 -> 'Z', 26 -> 'AA', ..."""
+    s = ""
+    i += 1
+    while i > 0:
+        i, r = divmod(i - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def _letters_col(s: str) -> int:
+    """'A' -> 0, 'Z' -> 25, 'AA' -> 26, ..."""
+    n = 0
+    for ch in s.upper():
+        n = n * 26 + (ord(ch) - 64)
+    return n - 1
+
+
+def _parse_ref(ref) -> Tuple[int, int]:
+    """'B3' -> (2, 1) (zero-based row, col); (row, col) passes through."""
+    if isinstance(ref, (tuple, list)):
+        return int(ref[0]), int(ref[1])
+    m = re.fullmatch(r"([A-Za-z]+)([0-9]+)", str(ref).strip())
+    if not m:
+        raise ValueError(f"bad cell ref: {ref!r}")
+    return int(m.group(2)) - 1, _letters_col(m.group(1))
+
+
+def _sheet_raw_of(name: str) -> Dict[Tuple[int, int], str]:
+    return _engine.widgets.setdefault(name + ".__raw", {})
+
+
+def _sheet_display(name: str, ref) -> str:
+    r, c = _parse_ref(ref)
+    raw = _sheet_raw_of(name).get((r, c), "")
+    if isinstance(raw, str) and raw.startswith("="):
+        return _sheet_eval_formula(name, raw[1:])
+    return str(raw)
+
+
+def _sheet_num(name: str, ref) -> float:
+    try:
+        return float(str(_sheet_display(name, ref)).replace(",", ""))
+    except (ValueError, TypeError):
+        return 0.0
+
+
+def _sheet_agg(fn: str, vals: List[float]) -> float:
+    fn = fn.upper()
+    if fn == "SUM":
+        return sum(vals)
+    if fn in ("AVG", "AVERAGE"):
+        return (sum(vals) / len(vals)) if vals else 0.0
+    if fn == "MIN":
+        return min(vals) if vals else 0.0
+    if fn == "MAX":
+        return max(vals) if vals else 0.0
+    return 0.0
+
+
+_SHEET_FUNC_RE = re.compile(
+    r"(SUM|AVG|AVERAGE|MIN|MAX|COUNT)\s*\(\s*([A-Za-z]+[0-9]+)"
+    r"\s*:\s*([A-Za-z]+[0-9]+)\s*\)", re.IGNORECASE)
+
+
+def _sheet_eval_formula(name: str, expr: str) -> str:
+    depth_key = name + ".__depth"
+    depth = _engine.widgets.get(depth_key, 0)
+    if depth > 20:
+        return "#CYC"
+    _engine.widgets[depth_key] = depth + 1
+    try:
+        e = str(expr)
+
+        def range_cells(a: str, b: str):
+            r1, c1 = _parse_ref(a)
+            r2, c2 = _parse_ref(b)
+            return [(r, c) for r in range(min(r1, r2), max(r1, r2) + 1)
+                           for c in range(min(c1, c2), max(c1, c2) + 1)]
+
+        prev = None
+        while prev != e:
+            prev = e
+
+            def repl_func(m):
+                rcs = range_cells(m.group(2), m.group(3))
+                if m.group(1).upper() == "COUNT":
+                    n = sum(1 for rc in rcs
+                            if str(_sheet_display(name, rc)).strip() != "")
+                    return repr(float(n))
+                return repr(_sheet_agg(m.group(1),
+                                       [_sheet_num(name, rc) for rc in rcs]))
+
+            e = _SHEET_FUNC_RE.sub(repl_func, e)
+
+        e = re.sub(r"([A-Za-z]+[0-9]+)",
+                   lambda m: repr(_sheet_num(name, m.group(1))), e)
+        if not re.fullmatch(r"[-+*/().,0-9eE\s]*", e):
+            return "#ERR"
+        try:
+            val = eval(e, {"__builtins__": {}}, {})
+        except ZeroDivisionError:
+            return "#DIV/0"
+        except Exception:
+            return "#ERR"
+        if isinstance(val, float) and val.is_integer():
+            val = int(val)
+        return str(val)
+    finally:
+        _engine.widgets[depth_key] = depth
+
+
+def _sheet_refresh(name: str) -> None:
+    w = _grid_of(name)
+    if w is None:
+        return
+    guard = _engine.widgets.setdefault(name + ".__guard", {"editing": False})
+    guard["editing"] = True
+    try:
+        raw = _sheet_raw_of(name)
+        for (r, c) in list(raw.keys()):
+            if 0 <= r < w.GetNumberRows() and 0 <= c < w.GetNumberCols():
+                w.SetCellValue(r, c, _sheet_display(name, (r, c)))
+    finally:
+        guard["editing"] = False
+
+
+def spreadsheet(name: str, owner: str = "", rows: int = 12, cols: int = 8,
+                on_cell_changed=None, on_select_cell=None,
+                editable: bool = True, grid_lines: bool = True,
+                proportion: int = 1, expand: bool = True, border: int = 0,
+                align: Optional[str] = None, fixed: bool = False,
+                padx=None, pady=None) -> Optional[wx.grid.Grid]:
+    """Excel-style spreadsheet on a wx.grid.Grid.
+
+    Column labels A, B, C, ...; rows 1, 2, 3, ... Cells holding a string that
+    starts with '=' are formulas: cell refs (A1), ranges and SUM/AVG/AVERAGE/
+    MIN/MAX/COUNT(range), and +-*/() arithmetic (=SUM(A1:A5)*2+B1). Edited and
+    programmatic cells recompute all dependent formulas.
+
+    Address cells A1-style via sheet_set/sheet_get/sheet_raw; every grid_ctrl_*
+    helper and grid event name also works on it.
+    """
+    w = grid_ctrl(name, owner, rows=rows, cols=cols, proportion=proportion,
+                  expand=expand, border=border, align=align, fixed=fixed,
+                  col_labels=[_col_letters(i) for i in range(cols)],
+                  editable=editable, grid_lines=grid_lines,
+                  padx=padx, pady=pady)
+    if w is None:
+        return None
+    for i in range(w.GetNumberRows()):
+        w.SetRowLabelValue(i, str(i + 1))
+    _engine.widgets[name + ".__raw"] = {}
+    _engine.widgets[name + ".__guard"] = {"editing": False}
+
+    def _on_edit(evt):
+        guard = _engine.widgets.get(name + ".__guard") or {}
+        if guard.get("editing"):
+            evt.Skip()
+            return
+        r, c = evt.GetRow(), evt.GetCol()
+        _sheet_raw_of(name)[(r, c)] = w.GetCellValue(r, c)
+        _sheet_refresh(name)
+        user_cb = _engine.widgets.get(name + ".__user_changed")
+        if user_cb:
+            _safe_callback(user_cb, evt)
+        evt.Skip()
+
+    def _on_sel(evt):
+        if on_select_cell:
+            _safe_callback(on_select_cell, evt)
+        evt.Skip()
+
+    w.Bind(wx.grid.EVT_GRID_CELL_CHANGED, _on_edit)
+    w.Bind(wx.grid.EVT_GRID_SELECT_CELL, _on_sel)
+    if on_cell_changed:
+        _engine.widgets[name + ".__user_changed"] = on_cell_changed
+    return w
+
+
+def sheet_set(name: str, ref, value) -> bool:
+    """Put a literal or '=formula' into a cell, e.g. sheet_set(s, 'B2', '=SUM(A1:A5)'."""
+    w = _grid_of(name)
+    if w is None:
+        return False
+    try:
+        r, c = _parse_ref(ref)
+    except ValueError:
+        return False
+    rows, cols = w.GetNumberRows(), w.GetNumberCols()
+    if not (0 <= r < rows and 0 <= c < cols):
+        return False
+    _sheet_raw_of(name)[(r, c)] = str(value)
+    _sheet_refresh(name)
+    return True
+
+
+def sheet_get(name: str, ref) -> Optional[str]:
+    """Evaluated (displayed) value of a cell."""
+    w = _grid_of(name)
+    if w is None:
+        return None
+    try:
+        r, c = _parse_ref(ref)
+    except ValueError:
+        return None
+    if not (0 <= r < w.GetNumberRows() and 0 <= c < w.GetNumberCols()):
+        return None
+    return _sheet_display(name, (r, c))
+
+
+def sheet_raw(name: str, ref) -> Optional[str]:
+    """Raw cell content (the formula text for formula cells)."""
+    try:
+        r, c = _parse_ref(ref)
+    except ValueError:
+        return None
+    return _sheet_raw_of(name).get((r, c))
+
+
+def sheet_clear(name: str) -> bool:
+    raw = _sheet_raw_of(name)
+    raw.clear()
+    grid_ctrl_clear(name)
+    return True
+
+
+def sheet_to_csv(name: str, path: str) -> bool:
+    """Export evaluated cell values (formulas already resolved in the grid)."""
+    return grid_ctrl_to_csv(name, path)
 
 
 # ==============================================================================
@@ -8188,10 +8432,61 @@ frame_get = window_get
 frame_set = window_set
 
 
+def _demo_assets() -> Dict[str, str]:
+    """Generate the demo's PNG assets at runtime (no shipped binaries)."""
+    import tempfile
+    d = os.path.join(tempfile.gettempdir(), "yabgui_demo_assets")
+    try:
+        os.makedirs(d, exist_ok=True)
+    except Exception:
+        return {}
+    paths: Dict[str, str] = {}
+
+    def _save(key: str, bmp: wx.Bitmap) -> None:
+        p = os.path.join(d, key + ".png")
+        try:
+            if bmp.SaveFile(p, wx.BITMAP_TYPE_PNG):
+                paths[key] = p
+        except Exception:
+            pass
+
+    splash_bmp = wx.Bitmap(260, 150)
+    dc = wx.MemoryDC(splash_bmp)
+    dc.SetBackground(wx.Brush(wx.Colour(30, 41, 59)))
+    dc.Clear()
+    dc.SetTextForeground(wx.WHITE)
+    dc.SetFont(wx.Font(24, wx.FONTFAMILY_SWISS, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_BOLD))
+    dc.DrawText("yabgui", 32, 34)
+    dc.SetFont(wx.Font(10, wx.FONTFAMILY_SWISS, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL))
+    dc.DrawText("Professional GUI API - demo", 32, 84)
+    dc.DrawText("Loading widgets...", 32, 104)
+    dc.SelectObject(wx.NullBitmap)
+    _save("splash", splash_bmp)
+
+    photo = wx.Bitmap(320, 200)
+    dc = wx.MemoryDC(photo)
+    dc.SetBackground(wx.Brush(wx.Colour(14, 165, 233)))
+    dc.Clear()
+    dc.SetBrush(wx.Brush(wx.Colour(250, 204, 21)))
+    dc.SetPen(wx.Pen(wx.Colour(250, 204, 21)))
+    dc.DrawCircle(240, 50, 28)
+    dc.SetBrush(wx.Brush(wx.Colour(34, 197, 94)))
+    dc.SetPen(wx.Pen(wx.Colour(22, 163, 74)))
+    dc.DrawRectangle(20, 110, 280, 70)
+    dc.SetBrush(wx.Brush(wx.Colour(239, 68, 68)))
+    dc.DrawRectangle(40, 90, 60, 40)
+    dc.DrawRectangle(120, 70, 60, 60)
+    dc.SelectObject(wx.NullBitmap)
+    _save("photo", photo)
+    return paths
+
+
 def _demo():
     """A tour of the yabgui API. Run `python yabgui.py` to launch it."""
     window_open(name="Main", title="YAB Professional GUI API", size=(1180, 760))
     window_restore_geometry(name="Main")
+    assets = _demo_assets()
+    splash(name="splash", image_path=assets.get("splash", ""), milliseconds=1200)
 
     # ---- Menu bar ---------------------------------------------------------
     def _on_open(evt):
@@ -8236,6 +8531,17 @@ def _demo():
               handler=lambda e: theme_apply("dark", "Main"))
     menu_item(name="mi_slate", owner="view", text="Theme: &Slate", kind="radio",
               handler=lambda e: theme_apply("slate", "Main"))
+    submenu(name="view_panels", owner="view", text="Info Panels")
+    menu_item(name="mi_panel_a", owner="view_panels", text="Panel A", kind="check",
+              checked=True,
+              handler=lambda e: statusbar_set("Main", "Panel A toggled", 1))
+    menu_check("mi_panel_a", "view_panels", True)
+    menu_enable("mi_panel_a", "view_panels", True)
+    menu_item_text("mi_panel_a", "view_panels", "Panel &A visible")
+    menu_item(name="mi_barinfo", owner="view", text="Menubar info",
+              handler=lambda e: alert(f"Menus in bar: "
+                                      f"{menubar_get('__default__', 'Main').GetMenuCount()}"))
+    menubar_attach("__default__", "Main")  # explicit (re)attach of the demo bar
 
     menu(name="dialog", owner="Main", label="&Dialogs")
     menu_item(name="mi_alert", owner="dialog", text="&Alert", handler=lambda e: alert("Hello from yabgui!"))
@@ -8298,6 +8604,8 @@ def _demo():
     toolbar_choice(name="tbi_theme", owner="tb", choices=["Light", "Dark", "Slate", "Sepia"],
                    on_select=lambda e: theme_apply(
                        get_prop("tbi_theme", "selected").lower(), "Main"))
+    toolbar_label(name="tbi_lbl", owner="tb", text="Ready")
+    toolbar_realize("tb")
 
     # ---- Status bar -------------------------------------------------------
     statusbar(owner="Main", fields=3, widths=[-2, 120, 120], text="Ready")
@@ -8323,7 +8631,7 @@ def _demo():
              proportion=1, expand=True)
     box(name="row_phone", owner="form", orientation="horizontal", expand=True, border=6)
     label(name="lbl_phone", owner="row_phone", text_="Phone", bold=True, align="center_v", border=4)
-    masked_input(name="txt_phone", owner="row_phone", mask="!!!-!!!-!!!!",
+    masked_input(name="txt_phone", owner="row_phone", mask="###-###-####",
                  placeholder="555-123-4567", proportion=1)
     box(name="row_role", owner="form", orientation="horizontal", expand=True, border=6)
     label(name="lbl_role", owner="row_role", text_="Role", bold=True, align="center_v", border=4)
@@ -8428,6 +8736,54 @@ def _demo():
                on_dclick=lambda e: alert(f"Activated: {listctrl_row('dt', listctrl_selected('dt'))}"))
     listctrl_autosize(name="dt")
 
+    # === Tab 2b: Grid + Spreadsheet ======================================
+    tabview_add(name="tab_sheets", owner="tabs", text="Sheets")
+    splitter(name="sp_sheets", owner="tab_sheets", proportion=1, expand=True, min_pane=200)
+    splitter_add(name="sh_left", owner="sp_sheets", orientation="vertical")
+    splitter_add(name="sh_right", owner="sp_sheets", orientation="vertical")
+    splitter_split(name="sp_sheets", sash_position=560)
+
+    heading(name="sh_h1", owner="sh_left", text="Data grid (grid_ctrl)", level=3, border=4)
+    grid_ctrl(name="sh_grid", owner="sh_left", rows=8, cols=5,
+              col_labels=["Item", "Qty", "Price", "Total", "Notes"],
+              on_cell_changed=lambda e: statusbar_set(
+                  "Main", f"Grid edit: row {e.GetRow() + 1}, col {e.GetCol() + 1}", 1),
+              proportion=1, expand=True, border=4)
+    grid_ctrl_set_data("sh_grid", [
+        ["Widget", "3", "19.99", "59.97", "beta"],
+        ["Gadget", "10", "4.50", "45.00", ""],
+        ["Thing", "1", "129.00", "129.00", "clearance"],
+    ])
+    grid_ctrl_autosize("sh_grid")
+
+    heading(name="sh_h2", owner="sh_right", text="Spreadsheet (formulas)", level=3, border=4)
+    box(name="sheet_tools", owner="sh_right", orientation="horizontal", expand=True, border=4)
+    def _add_totals(evt):
+        sheet_set("sheet", "A6", "TOTAL")
+        sheet_set("sheet", "B6", "=SUM(B1:B5)")
+        sheet_set("sheet", "C6", "=SUM(C1:C5)")
+    def _save_sheet(evt):
+        p = file_save_dialog("Save sheet", "CSV (*.csv)|*.csv", default_file="sheet.csv")
+        if p:
+            alert("Saved" if sheet_to_csv("sheet", p) else "Save failed",
+                  alert_type="info" if p else "error")
+    button(name="sheet_totals", owner="sheet_tools", text="Add totals", on_click=_add_totals)
+    button(name="sheet_csv", owner="sheet_tools", text="Save CSV", on_click=_save_sheet)
+    text(name="sheet_info", owner="sheet_tools",
+         text="Type =SUM(A1:A5), =AVG(A1:A5), =A1*B1 ...", border=6)
+    spreadsheet(name="sheet", owner="sh_right", rows=10, cols=6,
+                proportion=1, expand=True, border=4,
+                on_cell_changed=lambda e: statusbar_set(
+                    "Main", f"Sheet: {_col_letters(e.GetCol())}{e.GetRow() + 1} "
+                            f"= {sheet_get('sheet', (e.GetRow(), e.GetCol()))}", 1))
+    for i, v in enumerate(["10", "20", "30", "40", "50"]):
+        sheet_set("sheet", f"A{i + 1}", v)
+    sheet_set("sheet", "B1", "=A1*2")
+    sheet_set("sheet", "B2", "=SUM(A1:A5)")
+    sheet_set("sheet", "B3", "=AVG(A1:A5)")
+    sheet_set("sheet", "B4", "=MIN(A1:A5)")
+    sheet_set("sheet", "B5", "=MAX(A1:A5)")
+
     # === Tab 3: Markdown editor + HTML viewer ============================
     tabview_add(name="tab_md", owner="tabs", text="Markdown")
     box(name="md_tools", owner="tab_md", orientation="horizontal", expand=True, border=4)
@@ -8455,7 +8811,61 @@ def _demo():
              on_link=lambda href: alert(f"Link clicked: {href}"),
              proportion=1, expand=True)
 
-    # === Tab 5: Widgets showcase =========================================
+    # === Tab 4b: Rich text / editor / viewers ============================
+    tabview_add(name="tab_docs", owner="tabs", text="Docs")
+    panel_scrolled(name="docs_scroll", owner="tab_docs", proportion=1, expand=True, border=8)
+    heading(name="docs_h", owner="docs_scroll", text="Rich text, code editor, viewers", level=2)
+    text(name="docs_lbl_rt", owner="docs_scroll", text="Rich text", bold=True, border=4)
+    richtext(name="rt", owner="docs_scroll", value="Rich text control.\n",
+             proportion=0, expand=True, border=4)
+    richtext_append("rt", "Appended bold line.\n", bold=True)
+    text(name="docs_lbl_ed", owner="docs_scroll", text="Code editor (Scintilla)", bold=True, border=4)
+    editor(name="ed", owner="docs_scroll",
+           value="def hello():\n    return 'world'\n",
+           language="python", proportion=0, expand=True, border=4)
+    text(name="docs_lbl_md", owner="docs_scroll", text="Markdown viewer (read-only)",
+         bold=True, border=4)
+    markdown_viewer(name="md_view", owner="docs_scroll",
+                    text="# Read-only\n\nRendered **markdown**, no editor.\n",
+                    proportion=0, expand=True, border=4)
+    if _HAS_WEBVIEW:
+        text(name="docs_lbl_wv", owner="docs_scroll", text="WebView (modern engine)",
+             bold=True, border=4)
+        webview(name="wv", owner="docs_scroll",
+                html="<h3>WebView</h3><p>Modern Chromium/WebKit engine.</p>",
+                proportion=0, expand=True, border=4)
+
+    # === Tab 4c: Media / graphics ========================================
+    tabview_add(name="tab_media", owner="tabs", text="Media")
+    panel_scrolled(name="media_scroll", owner="tab_media", proportion=1, expand=True, border=8)
+    banner(name="mb_banner", owner="media_scroll", title="Media & Graphics",
+           subtitle="Canvas drawing, images, property grid", expand=True, border=6)
+    box(name="media_row", owner="media_scroll", orientation="horizontal", expand=True, border=4)
+    canvas(name="cv", owner="media_row", width=280, height=190, bg="#0f172a",
+           fixed=True, border=6)
+    canvas_clear("cv", "#0f172a")
+    canvas_circle("cv", 70, 95, 45, color="#38bdf8", fill=True)
+    canvas_rect("cv", 140, 50, 110, 70, color="#22c55e", fill=True)
+    canvas_line("cv", 10, 10, 270, 180, color="#f59e0b", width=3)
+    canvas_text("cv", 16, 168, "canvas demo", color="#ffffff")
+    image(name="img_small", owner="media_row", path=assets.get("photo", ""),
+          border=6, scale=0.6)
+    text(name="media_lbl_imgv", owner="media_scroll", text="Image viewer (wheel = zoom)",
+         bold=True, border=4)
+    image_viewer(name="imgv", owner="media_scroll", path=assets.get("photo", ""),
+                 proportion=0, expand=True, border=6)
+    text(name="media_lbl_anim", owner="media_scroll", text="Animated image", bold=True, border=4)
+    animated_image(name="anim", owner="media_scroll", path=assets.get("photo", ""),
+                   play=False, border=6)
+    if _HAS_PROPGRID:
+        text(name="media_lbl_pg", owner="media_scroll", text="Property grid",
+             bold=True, border=4)
+        property_grid(name="pg", owner="media_scroll", proportion=0, expand=True, border=6)
+        property_grid_add("pg", "Name", "yabgui", category="App")
+        property_grid_add("pg", "Version", "1.0", category="App")
+        property_grid_add("pg", "Dark mode", False, category="Appearance", kind="bool")
+
+    # === Tab 5: Widgets showcase ==========================================
     tabview_add(name="tab_widgets", owner="tabs", text="Widgets")
     panel_scrolled(name="wscroll", owner="tab_widgets", proportion=1, expand=True, border=8)
     heading(name="ws_h", owner="wscroll", text="Widget Gallery", level=2)
@@ -8519,6 +8929,94 @@ def _demo():
            on_click=lambda e: toast("yabgui", "Hello from the system tray!"))
     button(name="btn_yes_no_cancel", owner="misc_panel", text="Yes / No / Cancel", border=6,
            on_click=lambda e: alert(f"You chose: {yes_no_cancel('Save your work before exiting?')}"))
+
+    static_box(name="sb_layouts", owner="wscroll", label="Layouts", expand=True, border=4)
+    panel(name="lay_panel", owner="sb_layouts", orientation="vertical", expand=True, border=6)
+    text(name="lay_lbl_grid", owner="lay_panel",
+         text="grid_layout / flex_grid / gridbag / wrap_layout", bold=True, border=4)
+    grid_layout(name="lay_grid", owner="lay_panel", rows=2, cols=2, hgap=4, vgap=4,
+                expand=True, border=4)
+    button(name="lay_g1", owner="lay_grid", text="1,1")
+    button(name="lay_g2", owner="lay_grid", text="1,2")
+    button(name="lay_g3", owner="lay_grid", text="2,1")
+    button(name="lay_g4", owner="lay_grid", text="2,2")
+    flex_grid(name="lay_flex", owner="lay_panel", rows=1, cols=2, growable=[1],
+              expand=True, border=4)
+    text(name="lay_f1", owner="lay_flex", text="fixed column", border=4)
+    text(name="lay_f2", owner="lay_flex", text="growable column", border=4)
+    gridbag(name="lay_bag", owner="lay_panel", expand=True, border=4)
+    lay_b1 = button(name="lay_b1", owner="lay_bag", text="0,0")
+    lay_b2 = button(name="lay_b2", owner="lay_bag", text="0,1 span 2")
+    gridbag_add("lay_bag", lay_b1, 0, 0)
+    gridbag_add("lay_bag", lay_b2, 0, 1, colspan=2)
+    wrap_layout(name="lay_wrap", owner="lay_panel", expand=True, border=4)
+    for i in range(6):
+        badge(name=f"lay_w{i}", owner="lay_wrap", text=f"tag {i}")
+    spacer(name="lay_sp", owner="lay_panel", size=8)
+    collapsible(name="lay_col", owner="lay_panel", label="Collapsible details",
+                expanded=False, expand=True, border=4)
+    text(name="lay_col_t", owner="lay_col", text="Hidden until expanded", border=6)
+    accordion(name="lay_acc", owner="lay_panel", expand=True, border=4)
+    _acc1 = accordion_add("lay_acc", "Account")
+    text(name="lay_acc1_t", owner=_acc1, text="Account settings here", border=6)
+    _acc2 = accordion_add("lay_acc", "Billing", expanded=False)
+    text(name="lay_acc2_t", owner=_acc2, text="Billing settings here", border=6)
+    listbook(name="lay_lb", owner="lay_panel", proportion=0, expand=True, border=4)
+    _lb1 = listbook_add(name="lay_lb_p1", owner="lay_lb", text="Page one")
+    text(name="lay_lb_t1", owner=_lb1, text="Listbook page 1", border=8)
+    _lb2 = listbook_add(name="lay_lb_p2", owner="lay_lb", text="Page two")
+    text(name="lay_lb_t2", owner=_lb2, text="Listbook page 2", border=8)
+    choicebook(name="lay_cb", owner="lay_panel", proportion=0, expand=True, border=4)
+    _cb1 = choicebook_add(name="lay_cb_p1", owner="lay_cb", text="Choice A")
+    text(name="lay_cb_t1", owner=_cb1, text="Choicebook page A", border=8)
+    _cb2 = choicebook_add(name="lay_cb_p2", owner="lay_cb", text="Choice B")
+    text(name="lay_cb_t2", owner=_cb2, text="Choicebook page B", border=8)
+
+    static_box(name="sb_controls", owner="wscroll", label="Controls", expand=True, border=4)
+    panel(name="ctl_panel", owner="sb_controls", orientation="vertical", expand=True, border=6)
+    box(name="ctl_row1", owner="ctl_panel", orientation="horizontal", expand=True, border=4)
+    toggle_button(name="ctl_toggle", owner="ctl_row1", text="Pin", value=False,
+                  on_toggle=lambda e: statusbar_set(
+                      "Main", f"Pinned: {get_prop('ctl_toggle', 'value')}", 1))
+    bitmap_button(name="ctl_bmp", owner="ctl_row1", art="information",
+                  tooltip="Bitmap button (stock art)",
+                  on_click=lambda e: alert("Bitmap button clicked"))
+    spin_double(name="ctl_spind", owner="ctl_row1", min_val=0.0, max_val=10.0,
+                value=1.5, inc=0.25, border=4)
+    radio_group(name="ctl_radio", owner="ctl_row1", choices=["Small", "Medium", "Large"],
+                default=1, orientation="horizontal", border=4)
+    box(name="ctl_row2", owner="ctl_panel", orientation="horizontal", expand=True, border=4)
+    listbox(name="ctl_lb", owner="ctl_row2", items=["one", "two", "three"], border=4,
+            on_select=lambda e: statusbar_set(
+                "Main", f"Listbox: {get_prop('ctl_lb', 'value')}", 1))
+    check_listbox(name="ctl_clb", owner="ctl_row2", items=["salt", "pepper", "oregano"],
+                  border=4,
+                  on_change=lambda e: statusbar_set(
+                      "Main", f"Checked: {check_listbox_checked('ctl_clb')}", 1))
+    box(name="ctl_row3", owner="ctl_panel", orientation="horizontal", expand=True, border=4)
+    listctrl(name="ctl_lc", owner="ctl_row3", columns=["File", "Size"],
+             proportion=1, expand=True, border=4,
+             on_select=lambda e: statusbar_set("Main", "listctrl select", 1))
+    listctrl_add("ctl_lc", ["a.txt", "12 KB"])
+    listctrl_add("ctl_lc", ["b.log", "3 KB"])
+    treeview_checkable(name="ctl_tree", owner="ctl_row3", proportion=1, expand=True,
+                       border=4, on_check=lambda item: statusbar_set(
+                           "Main", "tree check toggled", 1))
+    tree_add("ctl_tree", owner="", item_name="ctl_tree_i1", text="task A")
+    tree_add("ctl_tree", owner="", item_name="ctl_tree_i2", text="task B")
+    tree_set_checked("ctl_tree", "ctl_tree_i1", True)
+    box(name="ctl_row4", owner="ctl_panel", orientation="horizontal", expand=True, border=4)
+    if _HAS_DATAVIEW:
+        treelist(name="ctl_tl", owner="ctl_row4", columns=["Name", "Kind"],
+                 proportion=1, expand=True, border=4)
+        _tl_r = treelist_add("ctl_tl", item_name="ctl_tl_r", text="root")
+        treelist_add("ctl_tl", parent_item="ctl_tl_r", text="child.txt")
+    dirpicker(name="ctl_dir", owner="ctl_row4", border=4)
+    box(name="ctl_row5", owner="ctl_panel", orientation="horizontal", expand=True, border=4)
+    datetime_picker(name="ctl_dt", owner="ctl_row5", border=4)
+    date_range_picker(name="ctl_range", owner="ctl_row5", border=4)
+    button(name="ctl_child", owner="ctl_panel", text="Open child window", border=6,
+           on_click=lambda e: child_window("win_child", "Main", title="Child window"))
 
     # ---- Lifecycle / geometry persistence --------------------------------
     on_close(lambda: (window_save_geometry("Main"),

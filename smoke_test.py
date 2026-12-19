@@ -215,9 +215,67 @@ def verify_timers_fired():
 check("after()/every() callbacks actually fire", verify_timers_fired)
 
 def demo_run():
-    g.after(1500, g.quit_app)   # _demo() enters its own run()/MainLoop
+    g.after(2500, g.quit_app)   # _demo() enters its own run()/MainLoop
     g._demo()
-check("full _demo() builds and runs", demo_run)
+    kids = g.view("row_phone").GetChildren()
+    assert len(kids) == 2, [type(c).__name__ for c in kids]
+    tp = g.widget_get("txt_phone")
+    assert tp is not None and isinstance(tp, wx.TextCtrl)
+    assert g.widget_get("lbl_phone").GetLabel() == "Phone"
+    assert g.widget_get("sheet") is not None      # spreadsheet tab built
+    assert g.widget_get("sh_grid") is not None    # grid_ctrl tab built
+    assert g.grid_ctrl_count("sheet") == (10, 6)
+    assert g.sheet_get("sheet", "B2") == "150", g.sheet_get("sheet", "B2")
+check("full _demo() builds and runs (incl. phone row, sheets)", demo_run)
+
+def spreadsheet_checks():
+    g.window_open(name="SheetWin", title="Sheets", size=(600, 300))
+    g.spreadsheet(name="sh", owner="SheetWin", rows=6, cols=4)
+    assert g.grid_ctrl_count("sh") == (6, 4)
+    assert g.grid_ctrl_get_col_label("sh", 0) == "A"
+    assert g.grid_ctrl_get_col_label("sh", 3) == "D"
+    for i, v in enumerate(["10", "20", "30"]):
+        assert g.sheet_set("sh", f"A{i+1}", v)
+    assert g.sheet_get("sh", "A1") == "10"
+    assert g.sheet_set("sh", "B1", "=A1+A2")
+    assert g.sheet_get("sh", "B1") == "30", g.sheet_get("sh", "B1")
+    assert g.sheet_set("sh", "B2", "=SUM(A1:A3)")
+    assert g.sheet_get("sh", "B2") == "60", g.sheet_get("sh", "B2")
+    assert g.sheet_set("sh", "B3", "=AVG(A1:A3)")
+    assert g.sheet_get("sh", "B3") == "20", g.sheet_get("sh", "B3")
+    assert g.sheet_set("sh", "B4", "=MIN(A1:A3)*2")
+    assert g.sheet_get("sh", "B4") == "20", g.sheet_get("sh", "B4")
+    assert g.sheet_set("sh", "B5", "=MAX(A1:A3)")
+    assert g.sheet_get("sh", "B5") == "30", g.sheet_get("sh", "B5")
+    assert g.sheet_set("sh", "C1", "=COUNT(A1:A3)")
+    assert g.sheet_get("sh", "C1") == "3", g.sheet_get("sh", "C1")
+    assert g.sheet_set("sh", "C2", "=1/0")
+    assert g.sheet_get("sh", "C2") == "#DIV/0", g.sheet_get("sh", "C2")
+    assert g.sheet_set("sh", "C3", "=nosuchfunc(A1)")
+    assert g.sheet_get("sh", "C3") == "#ERR", g.sheet_get("sh", "C3")
+    assert g.sheet_set("sh", "C4", "=A1+A1")
+    assert g.sheet_get("sh", "C4") == "20", g.sheet_get("sh", "C4")
+    assert g.sheet_raw("sh", "B1") == "=A1+A2"
+    assert g.sheet_set("sh", "D1", "=B2+5")
+    assert g.sheet_get("sh", "D1") == "65", g.sheet_get("sh", "D1")
+    assert g.sheet_set("sh", "A1", "15")
+    assert g.sheet_get("sh", "B2") == "65", g.sheet_get("sh", "B2")
+    assert g.sheet_get("sh", "D1") == "70", g.sheet_get("sh", "D1")
+    assert g.sheet_set("sh", "Z99", "out") is False
+    assert g.sheet_get("sh", "bogus") is None
+    assert g.sheet_clear("sh")
+    assert g.grid_ctrl_get("sh", 0, 0) == ""
+    assert g.sheet_to_csv is not None and g.sheet_raw is not None
+check("spreadsheet formulas + refs + errors", spreadsheet_checks)
+
+def orphan_check():
+    g.window_open(name="MaskWin", title="Mask", size=(400, 200))
+    g.box(name="mrow", owner="MaskWin", orientation="horizontal", expand=True)
+    g.masked_input(name="mtxt", owner="mrow", mask="!!!-bad-mask", placeholder="x")
+    kids = g.view("mrow").GetChildren()
+    assert len(kids) == 1, [type(c).__name__ for c in kids]
+    assert isinstance(g.widget_get("mtxt"), wx.TextCtrl)
+check("masked_input leaves no orphan on bad mask", orphan_check)
 
 fails = [r for r in results if r[1] == "FAIL"]
 for name, status, err in results:
