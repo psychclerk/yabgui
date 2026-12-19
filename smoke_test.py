@@ -1,6 +1,6 @@
 """Smoke test for yabgui: import, pure helpers, and a real widget session
 under Xvfb (wx GTK3, no real display needed)."""
-import os, sys, traceback
+import os, sys, time, traceback
 
 os.environ.setdefault("WXKBD_DIRECTINPUT", "0")
 
@@ -276,6 +276,31 @@ def orphan_check():
     assert len(kids) == 1, [type(c).__name__ for c in kids]
     assert isinstance(g.widget_get("mtxt"), wx.TextCtrl)
 check("masked_input leaves no orphan on bad mask", orphan_check)
+
+def script_mode_check():
+    import subprocess, tempfile
+    # 'python yabgui.py' must reach the MainLoop with no traceback (catches
+    # entry-point-before-definition ordering bugs that imports never hit).
+    env = dict(os.environ)
+    with open(os.devnull, "w") as devnull:
+        proc = subprocess.Popen([sys.executable, "yabgui.py"],
+                                cwd=os.path.dirname(os.path.abspath(__file__)),
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                env=env, text=True)
+        try:
+            time.sleep(8)
+            crashed = proc.poll() is not None
+            if crashed:
+                out, err = proc.communicate()
+                raise AssertionError("yabgui.py exited early:\n" + (err or out)[-800:])
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+check("python yabgui.py runs as a script", script_mode_check)
 
 fails = [r for r in results if r[1] == "FAIL"]
 for name, status, err in results:
