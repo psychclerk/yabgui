@@ -5878,15 +5878,28 @@ def webview(name: str, owner: str = "", url: str = "",
     parent = _engine.views.get(owner)
     if not parent:
         return None
-    w = _html2.WebView.New(parent)
-    if url:
-        w.LoadURL(url)
-    elif html:
-        w.SetPage(html, "")
-    if on_title:
-        w.Bind(_html2.EVT_WEBVIEW_TITLE_CHANGED, _wrap_cb(on_title))
+    try:
+        w = _html2.WebView.New(parent)
+        if w is None:
+            print("[yabgui] webview: no backend available (missing WebView2 "
+                  "runtime on Windows?)")
+            return None
+        if url:
+            w.LoadURL(url)
+        elif html:
+            w.SetPage(html, "")
+        if on_title:
+            w.Bind(_html2.EVT_WEBVIEW_TITLE_CHANGED, _wrap_cb(on_title))
+    except Exception as e:
+        print(f"[yabgui] webview creation failed: {e}")
+        return None
     _engine.widgets[name] = w
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
+
+
+def _webview_of(name: str):
+    w = _engine.widgets.get(name)
+    return w if isinstance(w, _html2.WebView) else None
 
 
 def webview_load(name: str, url: str) -> bool:
@@ -7646,7 +7659,11 @@ def splash(name: str, owner: Optional[str] = None, image_path: str = "",
     if not bmp.IsOk():
         return None
     splash_style = wx.adv.SPLASH_CENTRE_ON_SCREEN | wx.adv.SPLASH_TIMEOUT
-    sp = wx.adv.SplashScreen(bmp, splash_style, milliseconds, None, -1)
+    parent = _get_frame_for(owner) if owner else None
+    try:
+        sp = wx.adv.SplashScreen(bmp, splash_style, milliseconds, parent, -1)
+    except Exception:
+        return None
     _engine.widgets[name] = sp
     return sp
 
@@ -8526,7 +8543,8 @@ def _demo():
     window_open(name="Main", title="YAB Professional GUI API", size=(1180, 760))
     window_restore_geometry(name="Main")
     assets = _demo_assets()
-    splash(name="splash", image_path=assets.get("splash", ""), milliseconds=1200)
+    splash(name="splash", owner="Main", image_path=assets.get("splash", ""),
+           milliseconds=1200)
 
     # ---- Menu bar ---------------------------------------------------------
     def _on_open(evt):
@@ -8876,11 +8894,14 @@ def _demo():
                          "- item one\n- item two\n",
                     proportion=1, expand=True, border=4)
     if _HAS_WEBVIEW:
-        text(name="docs_lbl_wv", owner="docs_scroll", text="WebView (modern engine)",
-             bold=True, border=4)
-        webview(name="wv", owner="docs_scroll",
-                html="<h3>WebView</h3><p>Modern Chromium/WebKit engine.</p>",
-                proportion=1, expand=True, border=4)
+        try:
+            text(name="docs_lbl_wv", owner="docs_scroll", text="WebView (modern engine)",
+                 bold=True, border=4)
+            webview(name="wv", owner="docs_scroll",
+                    html="<h3>WebView</h3><p>Modern Chromium/WebKit engine.</p>",
+                    proportion=1, expand=True, border=4)
+        except Exception:
+            print("[yabgui] demo: webview unavailable, skipping")
 
     # === Tab 4c: Media / graphics ========================================
     tabview_add(name="tab_media", owner="tabs", text="Media")
