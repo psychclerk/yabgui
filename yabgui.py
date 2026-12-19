@@ -8142,7 +8142,9 @@ def _do_find(target_name: str, query: str, flags: int,
         if hasattr(w, "SetSelection"):
             w.SetSelection(idx, idx + len(needle))
         _highlight_match(w, idx, len(needle))
-        if hasattr(w, "ShowPosition") and not _is_stc(w):
+        if _is_stc(w):
+            w.ScrollCaret()
+        elif hasattr(w, "ShowPosition"):
             w.ShowPosition(idx)
         matches = 1
     return matches
