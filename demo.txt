@@ -501,8 +501,18 @@ SUB RunWorkerBtn(E)
     G.run_worker(SlowTask, on_done=WorkerBtnDone, on_progress=WorkerProgress)
 END SUB
 
+FUNCTION BusyWork()
+    TIME.sleep(1)
+    G.busy()
+    RETURN NULL
+END FUNCTION
+
+SUB BusyDone(R)
+    PASS
+END SUB
+
 SUB BusyBtn(E)
-    G.alert("Busy 1s...")
+    G.run_worker(BusyWork, on_done=BusyDone)
 END SUB
 
 SUB ToastBtn(E)
