@@ -281,6 +281,25 @@ def image_viewer_guards():
     os.remove(p)
 check("image_viewer zoom/load/fit guards", image_viewer_guards)
 
+def autofit_check():
+    g.window_open(name="FitWin", title="Fit", size=(220, 120), autofit=True)
+    g.text(name="fit_lbl", owner="FitWin", text="X" * 60, border=6)
+    def _check():
+        fr = g.frame("FitWin")
+        w0 = fr.GetSize().GetWidth()
+        assert w0 >= 400, f"autofit width={w0} (content is ~420 wide)"
+        g.window_set("FitWin", "size", (700, 500))
+        assert g.window_autofit("FitWin", grow_only=True) is False, \
+            "grow-only autofit should leave a large enough window alone"
+        assert fr.GetSize().GetWidth() == 700, fr.GetSize().Get()
+        assert g.window_autofit("FitWin", grow_only=False) is True
+        assert fr.GetSize().GetWidth() < 700, fr.GetSize().Get()
+        g.fit_window("FitWin")
+        g.quit_app()
+    g.after(600, _check)
+    g.run()
+check("window autofit (option, window_autofit, fit_window)", autofit_check)
+
 def spreadsheet_checks():
     g.window_open(name="SheetWin", title="Sheets", size=(600, 300))
     g.spreadsheet(name="sh", owner="SheetWin", rows=6, cols=4)

@@ -460,6 +460,16 @@ def _layout_parent(sizer: wx.Sizer, widget: Any) -> None:
             widget.Layout()
     except Exception:
         pass
+    try:
+        _top = _top_level_of(widget) if hasattr(widget, "GetParent") else None
+        if _top is None:
+            _parent = sizer.GetContainingWindow()
+            if _parent is not None:
+                _top = _top_level_of(_parent)
+        if _top is not None and getattr(_top, "_yab_autofit", False):
+            wx.CallAfter(_autofit_frame, _top, True)
+    except Exception:
+        pass
 
 
 # --- DPI scaling + liveness + arity-safe callback (ported from pybasic_gui) --
@@ -1021,6 +1031,9 @@ def on_idle(fn: Callable[[], None]) -> None:
 def run() -> None:
     """Start the main loop. Fires on_start hooks and forces layout."""
     app = _engine.ensure_app()
+    for fr in list(_engine.frames.values()):
+        if getattr(fr, "_yab_autofit", False):
+            _autofit_frame(fr, True)
     refresh()
     for fn in list(_engine.on_start):
         try:
@@ -1073,6 +1086,59 @@ def app_name() -> str:
 # Windows
 # ==============================================================================
 
+def _top_level_of(win):
+    """Walk up from a window to its top-level frame (or None)."""
+    top = win
+    try:
+        while top is not None and not top.IsTopLevel():
+            top = top.GetParent()
+    except Exception:
+        return None
+    return top
+
+
+def _autofit_frame(fr, grow_only: bool = True) -> bool:
+    """Size a frame so its content fits (grow-only by default: a window
+    already large enough is left alone)."""
+    if fr is None:
+        return False
+    panel = None
+    for n, f in _engine.frames.items():
+        if f is fr:
+            panel = _engine.views.get(n)
+            break
+    sizer = None
+    if panel is not None and hasattr(panel, "GetSizer"):
+        sizer = panel.GetSizer()
+    if sizer is None:
+        sizer = fr.GetSizer()
+    if sizer is None:
+        return False
+    try:
+        needed = fr.ClientToWindowSize(sizer.GetMinSize())
+    except Exception:
+        return False
+    cur = fr.GetSize()
+    if grow_only and cur.x >= needed.x and cur.y >= needed.y:
+        return False
+    if needed.x <= 0 or needed.y <= 0:
+        return False
+    fr.SetSize(needed)
+    return True
+
+
+def window_autofit(name: str, grow_only: bool = True) -> bool:
+    """Autofit a window to the size of its GUI elements. With grow_only
+    (default) the window is only enlarged when it is too small for its
+    content; pass grow_only=false to also shrink it. Frames created with
+    window_open(..., autofit=true) fit themselves automatically whenever a
+    widget is added to them."""
+    fr = _engine.frames.get(name)
+    if fr is None:
+        return False
+    return _autofit_frame(fr, grow_only)
+
+
 def window_open(name: str, title: str = "", size: Tuple[int, int] = (800, 600),
                 pos: Optional[Tuple[int, int]] = None,
                 orientation: str = "vertical",
@@ -1083,6 +1149,7 @@ def window_open(name: str, title: str = "", size: Tuple[int, int] = (800, 600),
                 on_close_handler: Optional[Callable] = None,
                 always_on_top: bool = False,
                 no_taskbar: bool = False,
+                autofit: bool = False,
                 style: Optional[int] = None) -> str:
     """Create a top-level window with a vertical (default) or horizontal root sizer."""
     _engine.ensure_app()
@@ -1110,6 +1177,7 @@ def window_open(name: str, title: str = "", size: Tuple[int, int] = (800, 600),
     direction = wx.VERTICAL if orientation.lower() == "vertical" else wx.HORIZONTAL
     _create_view(panel, name, wx.BoxSizer(direction))
     _engine.frames[name] = frame
+    frame._yab_autofit = bool(autofit)
     if center:
         frame.Centre()
     if on_close_handler is not None:
@@ -1126,7 +1194,8 @@ def window_open(name: str, title: str = "", size: Tuple[int, int] = (800, 600),
 def child_window(name: str, owner: str, title: str = "",
                  size: Tuple[int, int] = (400, 300),
                  orientation: str = "vertical",
-                 center: bool = True) -> str:
+                 center: bool = True,
+                 autofit: bool = False) -> str:
     """Create a child frame tied to an owner window (closes with parent)."""
     parent = _engine.frames.get(owner)
     if parent is None:
@@ -1137,6 +1206,7 @@ def child_window(name: str, owner: str, title: str = "",
     direction = wx.VERTICAL if orientation.lower() == "vertical" else wx.HORIZONTAL
     _create_view(panel, name, wx.BoxSizer(direction))
     _engine.frames[name] = frame
+    frame._yab_autofit = bool(autofit)
     if center:
         frame.Centre()
     frame.Show()
@@ -8286,6 +8356,8 @@ def refresh(name: Optional[str] = None) -> None:
         fr = _engine.frames.get(n)
         if fr:
             fr.Layout()
+            if getattr(fr, "_yab_autofit", False):
+                _autofit_frame(fr, True)
 
 
 def refresh_all() -> None:
@@ -8297,12 +8369,8 @@ def layout(owner: str) -> None:
 
 
 def fit_window(name: str) -> None:
-    fr = _engine.frames.get(name)
-    if fr:
-        try:
-            fr.Fit()
-        except Exception:
-            pass
+    """Fit a window to its GUI elements (both grow and shrink)."""
+    window_autofit(name, grow_only=False)
 
 
 # ==============================================================================
