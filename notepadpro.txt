@@ -767,6 +767,7 @@ G.toolbar_button("tb_sep3", "tb", "", NULL, NULL, "", "separator")
 G.toolbar_button("tb_run", "tb", "Run", NULL, RunFile, "Run this file (F5)", "button", "execute")
 G.toolbar_button("tb_jit", "tb", "Run JIT", NULL, RunJitFile, "Run transpiled (jit)", "button", "run")
 G.toolbar_button("tb_sep4", "tb", "", NULL, NULL, "", "separator")
+G.toolbar_button("tb_close", "tb", "Close Tab", NULL, CloseTab, "Close current tab (Ctrl+W)", "button", "close")
 G.toolbar_button("tb_find", "tb", "Find", NULL, ShowFind, "Find / Replace (Ctrl+F)", "button", "find")
 
 G.statusbar("win", 3, [-1, 150, 240], "Ready")
