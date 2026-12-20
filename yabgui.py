@@ -2376,13 +2376,15 @@ def toolbar_realize(toolbar_name: str) -> None:
 
 def statusbar(owner: str, fields: int = 1,
               widths: Optional[Sequence[int]] = None,
-              text: str = "", style: str = "raised") -> Optional[wx.StatusBar]:
+              text: str = "", style: str = "raised",
+              fgcolor=None, bgcolor=None) -> Optional[wx.StatusBar]:
     fr = _get_frame_for(owner)
     if not fr:
         return None
     sb = fr.GetStatusBar()
     if not sb:
         sb = fr.CreateStatusBar(fields)
+    _apply_colors(sb, fgcolor, bgcolor)
     # Pin the field count explicitly. CreateStatusBar's `number` arg is not
     # always honoured in Phoenix, and a pre-existing bar (reused above) may
     # have fewer panes than requested -- either way the caller's `fields` must
