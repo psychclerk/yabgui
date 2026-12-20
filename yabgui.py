@@ -1914,7 +1914,8 @@ def accordion_add(name: str, title: str, expanded: bool = True) -> str:
 # Menus
 # ==============================================================================
 
-def menubar(name: str, owner: str) -> Optional[wx.MenuBar]:
+def menubar(name: str, owner: str,
+            fgcolor=None, bgcolor=None) -> Optional[wx.MenuBar]:
     # PATCHED: per-owner default menubar so multiple frames don't
     # share (and clobber) a single '__default__' key.
     fr = _get_frame_for(owner)
@@ -1925,6 +1926,7 @@ def menubar(name: str, owner: str) -> Optional[wx.MenuBar]:
         bar = wx.MenuBar()
         fr.SetMenuBar(bar)
         _engine.menubars[key] = bar
+    _apply_colors(_engine.menubars[key], fgcolor, bgcolor)
     return _engine.menubars[key]
 
 
@@ -1955,7 +1957,8 @@ def menu_item(name: str, owner: str, text: str,
               id: Optional[int] = None,
               help: str = "", kind: str = "normal",
               checked: bool = False, enabled: bool = True,
-              bitmap: Optional[str] = None) -> int:
+              bitmap: Optional[str] = None,
+              fgcolor=None, bgcolor=None) -> int:
     m = _engine.menus.get(owner)
     if m is None:
         return -1
@@ -1972,6 +1975,16 @@ def menu_item(name: str, owner: str, text: str,
     else:
         item = m.Append(_id, text, help)
     item.Enable(enabled)
+    if fgcolor is not None:
+        try:
+            item.SetTextColour(_wx_colour(fgcolor))
+        except Exception:
+            pass
+    if bgcolor is not None:
+        try:
+            item.SetBackgroundColour(_wx_colour(bgcolor))
+        except Exception:
+            pass
     if bitmap and os.path.exists(bitmap):
         try:
             item.SetBitmap(wx.Bitmap(bitmap, wx.BITMAP_TYPE_ANY))
@@ -5242,6 +5255,11 @@ def editor(name: str, owner: str = "", value: str = "",
                    "string": "#a31515", "number": "#098658",
                    "operator": "#000000", "identifier": "#000000",
                    "preproc": "#7a3e9d", "line_hl": "#e8eef7"}
+        # explicit fgcolor/bgcolour override the theme colours
+        if bgcolor is not None:
+            bg = _wx_colour(bgcolor).GetAsString(wx.C2S_HTML_SYNTAX)
+        if fgcolor is not None:
+            fg = _wx_colour(fgcolor).GetAsString(wx.C2S_HTML_SYNTAX)
         try:
             w.StyleSetBackground(_stc.STC_STYLE_DEFAULT, _wx_colour(bg))
             w.StyleSetForeground(_stc.STC_STYLE_DEFAULT, _wx_colour(fg))
