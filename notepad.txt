@@ -83,7 +83,7 @@ FUNCTION SaveTo()
         UpdateTitle()
         G.statusbar_set("win", "Saved " + TIME.strftime("%H:%M:%S"), 0)
         RETURN true
-    CATCH Err
+    CATCH Exception AS Err
         G.alert("Could not save\n" + State["path"] + "\n\n" + Err, "Save failed", "error")
         RETURN false
     END TRY
@@ -91,7 +91,7 @@ END FUNCTION
 
 FUNCTION SaveAs()
     P = G.file_save_dialog("Save text file", WILDCARD, "untitled.txt", "", "win")
-    IF P == NULL THEN
+    IF P == NULL OR P == "" THEN
         RETURN false
     END IF
     State["path"] = P
@@ -138,7 +138,7 @@ FUNCTION DoOpen()
         RETURN false
     END IF
     P = G.file_open_dialog("Open text file", WILDCARD, "", "win")
-    IF P == NULL THEN
+    IF P == NULL OR P == "" THEN
         RETURN false
     END IF
     TRY
@@ -149,7 +149,7 @@ FUNCTION DoOpen()
         LoadText(Text)
         G.statusbar_set("win", FileName(), 0)
         RETURN true
-    CATCH Err
+    CATCH Exception AS Err
         G.alert("Could not open ${P}\n\n${Err}", "Open failed", "error")
         RETURN false
     END TRY

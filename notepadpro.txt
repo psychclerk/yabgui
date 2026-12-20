@@ -370,7 +370,7 @@ FUNCTION SaveTab(N)
         RefreshTabLabel(N)
         G.statusbar_set("win", "Saved " + TIME.strftime("%H:%M:%S"), 0)
         RETURN true
-    CATCH Err
+    CATCH Exception AS Err
         G.alert("Could not save\n" + State["tabs"][N]["path"] + "\n\n" + Err, "Save failed", "error")
         RETURN false
     END TRY
@@ -378,7 +378,7 @@ END FUNCTION
 
 FUNCTION SaveTabAs(N)
     P = G.file_save_dialog("Save file", WILDCARD, "untitled.txt", "", "win")
-    IF P == NULL THEN
+    IF P == NULL OR P == "" THEN
         RETURN false
     END IF
     State["tabs"][N]["path"] = P
@@ -450,7 +450,7 @@ FUNCTION OpenPath(P)
         F = open(P, "r", encoding="utf-8", errors="replace")
         Text = F.read()
         F.close()
-    CATCH Err
+    CATCH Exception AS Err
         G.alert("Could not open\n" + P + "\n\n" + Err, "Open failed", "error")
         RETURN false
     END TRY
@@ -463,7 +463,7 @@ END FUNCTION
 
 FUNCTION OpenIntoTab()
     P = G.file_open_dialog("Open text file", WILDCARD, "", "win")
-    IF P == NULL THEN
+    IF P == NULL OR P == "" THEN
         RETURN false
     END IF
     RETURN OpenPath(P)
@@ -529,7 +529,7 @@ SUB OpenHere(E)
         RETURN
     END IF
     P = G.file_open_dialog("Open text file", WILDCARD, "", "win")
-    IF P == NULL THEN
+    IF P == NULL OR P == "" THEN
         RETURN
     END IF
     TRY
@@ -542,7 +542,7 @@ SUB OpenHere(E)
         ScanFunctions()
         G.recent_files_add(P)
         G.statusbar_set("win", "Opened ${P}", 0)
-    CATCH Err
+    CATCH Exception AS Err
         G.alert("Could not open\n" + P + "\n\n" + Err, "Open failed", "error")
     END TRY
 END SUB

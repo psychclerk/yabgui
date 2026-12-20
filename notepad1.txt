@@ -189,7 +189,7 @@ FUNCTION SaveTab(N)
         F = open(P, "w", encoding="utf-8")
         F.write(G.editor_get_text(Ed))
         F.close()
-    CATCH Err
+    CATCH Exception AS Err
         G.alert("Could not save\n" + P + "\n\n" + Err, "Save failed", "error")
         RETURN false
     END TRY
@@ -203,7 +203,7 @@ END FUNCTION
 FUNCTION SaveTabAs(N)
     Ed = State["tabs"][N]["ed"]
     P = G.file_save_dialog("Save file", WILDCARD, "untitled.txt", "", "win")
-    IF P == NULL THEN
+    IF P == NULL OR P == "" THEN
         RETURN false
     END IF
     State["tabs"][N]["path"] = P
@@ -244,7 +244,7 @@ FUNCTION OpenPath(P)
         F = open(P, "r", encoding="utf-8", errors="replace")
         Text = F.read()
         F.close()
-    CATCH Err
+    CATCH Exception AS Err
         G.alert("Could not open\n" + P + "\n\n" + Err, "Open failed", "error")
         RETURN false
     END TRY
@@ -256,7 +256,7 @@ END FUNCTION
 
 FUNCTION OpenIntoTab()
     P = G.file_open_dialog("Open text file", WILDCARD, "", "win")
-    IF P == NULL THEN
+    IF P == NULL OR P == "" THEN
         RETURN false
     END IF
     RETURN OpenPath(P)
@@ -299,7 +299,7 @@ SUB LoadRecent()
         F = open(P, "r", encoding="utf-8", errors="replace")
         Text = F.read()
         F.close()
-    CATCH Err
+    CATCH Exception AS Err
         RETURN
     END TRY
     Lines = Text.split("\n")
@@ -331,7 +331,7 @@ SUB SaveRecent()
         END FOR
         F.write(Text)
         F.close()
-    CATCH Err
+    CATCH Exception AS Err
         # ignore write errors
     END TRY
 END SUB

@@ -81,7 +81,7 @@ FUNCTION DemoAssets()
             END IF
             G.image_free("photo")
         END IF
-    CATCH E
+    CATCH Exception AS E
         PASS
     END TRY
     RETURN Result
@@ -829,7 +829,7 @@ IF G._HAS_WEBVIEW THEN
         G.webview(name="wv", owner="docs_scroll",
                   html="<h3>WebView</h3><p>Modern Chromium/WebKit engine.</p>",
                   proportion=1, expand=true, border=4)
-    CATCH WvErr
+    CATCH Exception AS WvErr
         PRINT("webview unavailable: " + STRING(WvErr))
     END TRY
 END IF
