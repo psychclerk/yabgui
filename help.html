@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>pylua BASIC + yabgui Help</title>
 <style>
 :root {
@@ -59,6 +60,22 @@ code {
   padding: 1px 4px; border-radius: 3px; color: #aaffaa;
 }
 table.params { border-collapse: collapse; margin: 4px 0; width: 100%; }
+#menubtn {
+  display: none; background: #3333aa; color: var(--head);
+  border: 1px solid var(--head); border-radius: 4px; padding: 6px 12px;
+  font: bold 14px "Segoe UI", Arial, sans-serif; cursor: pointer;
+  margin: 0 0 10px;
+}
+#menubtn:hover { background: #4444cc; }
+pre { max-width: 100%; }
+table.params th, table.params td { word-break: break-word; }
+@media (max-width: 720px) {
+  #menubtn { display: inline-block; }
+  main { padding: 12px 14px; }
+  h1 { font-size: 19px; }
+  h2 { font-size: 15px; }
+  body { font-size: 13px; }
+}
 table.params th, table.params td {
   border: 1px solid #5555ff; padding: 3px 8px; text-align: left;
   font-size: 13px;
@@ -555,6 +572,7 @@ p.note { color: var(--note); font-style: italic; }
 </nav>
 </td><td id="maincell">
 <main>
+<button id="menubtn" onclick="toggleNav()">&#9776; Index</button>
 <h1 id="top">pylua BASIC + yabgui &mdash; Help Manual</h1>
 <p>Welcome! This manual covers the <b>pylua BASIC dialect</b> (the language)
 and the <b>yabgui API</b> (every <code>G.something(...)</code> function),
@@ -5652,6 +5670,17 @@ State = G.load_state(&quot;myapp&quot;)</pre>
 </main>
 </td></tr></table>
 <script>
+var navUserSet = null;
+function navcell() { return document.getElementById('navcell'); }
+function navVisible() { return navcell().style.display !== 'none'; }
+function setNav(show) { navcell().style.display = show ? '' : 'none'; }
+function toggleNav() {
+  navUserSet = !navVisible();
+  setNav(navUserSet);
+}
+window.addEventListener('resize', function () {
+  if (window.innerWidth >= 720) { navUserSet = null; setNav(true); }
+});
 function filter(q) {
   q = q.toLowerCase();
   document.querySelectorAll('nav .group').forEach(function (g) {
