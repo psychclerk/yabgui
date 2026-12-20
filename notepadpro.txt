@@ -997,10 +997,14 @@ G.menu_item("miPaste", "mEdit", "&Paste\tCtrl+V", DoPaste)
 G.menu_item("miSepE2", "mEdit", "-", NULL, kind="separator")
 G.menu_item("miSelAll", "mEdit", "Select &All\tCtrl+A", DoSelectAll)
 G.menu_item("miSepE3", "mEdit", "-", NULL, kind="separator")
-G.menu_item("miTimeDate", "mEdit", "Time/&Date\tF5", InsertTimeDate)
+G.menu_item("miTimeDate", "mEdit", "Time/&Date\tCtrl+Shift+D", InsertTimeDate)
 
 G.menu("mSearch", "win", "&Search")
 G.menu_item("miFind", "mSearch", "&Find / Replace...\tCtrl+F", ShowFind)
+
+G.menu("mRun", "win", "R&un")
+G.menu_item("miRun", "mRun", "&Run\tF5", RunFile)
+G.menu_item("miRunJit", "mRun", "Run &JIT\tShift+F5", RunJitFile)
 
 G.menu("mView", "win", "&View")
 G.menu_item("miWrap", "mView", "&Word Wrap", ToggleWrap, kind="check", checked=true)
@@ -1089,6 +1093,8 @@ G.bind("tabs", "page_changed", OnTabChanged)
 G.shortcut("win", "Ctrl+F", ShowFind)
 G.shortcut("win", "F4", RescanNow)
 G.shortcut("win", "F1", HelpContents)
+G.shortcut("win", "F5", RunFile)
+G.shortcut("win", "Shift+F5", RunJitFile)
 
 DoNewTab("Welcome to Notepad Pro\n\n" +
          "A multi-tab text editor written in BASIC - the only import is\n" +
