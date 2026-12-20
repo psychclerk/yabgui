@@ -1050,6 +1050,9 @@ G.toolbar_button("tb_sep3", "tb", "", NULL, NULL, "", "separator")
 G.toolbar_button("tb_run", "tb", "Run", NULL, RunFile, "Run this file (F5)", "button", "execute")
 G.toolbar_button("tb_jit", "tb", "Run JIT", NULL, RunJitFile, "Run transpiled (jit)", "button", "run")
 G.toolbar_button("tb_find", "tb", "Find", NULL, ShowFind, "Find / Replace (Ctrl+F)", "button", "find")
+G.toolbar_button("tb_sep5", "tb", "", NULL, NULL, "", "separator")
+G.toolbar_button("tb_fnav", "tb", "Files", NULL, ToggleFileNav, "Toggle file navigator", "button", "tree")
+G.toolbar_button("tb_nav", "tb", "Functions", NULL, ToggleNav, "Toggle function navigator", "button", "list")
 
 G.statusbar("win", 3, [-1, 150, 240], "Ready")
 
