@@ -14,6 +14,8 @@
 # Dialect notes (see top of demo.txt):
 #   - Builtins need parentheses; module names/attrs/kwargs lowercase
 #   - Booleans are true/false; handlers are named SUBs passed as values
+#   - CATCH needs the typed form: CATCH Exception AS Err (a bare CATCH Err
+#     does not bind the variable)
 #   - State lives in dicts because SUB bodies cannot rebind module globals
 #   - SELECT's DEFAULT keyword is reserved: pass such kwargs positionally
 # ============================================================================
@@ -25,6 +27,8 @@ import time AS TIME
 # Application state
 # ----------------------------------------------------------------------------
 State = {"path": "", "dirty": false, "wrap": true}
+
+EMPTY = ""
 
 WILDCARD = "Text files (*.txt)|*.txt|All files (*.*)|*.*"
 
@@ -48,11 +52,8 @@ SUB UpdateTitle()
 END SUB
 
 SUB UpdateStatus(E)
-    Pos = G.editor_get_pos("pad")
-    Line = G.editor_line_from_pos("pad", Pos)
-    Text = G.editor_get_text("pad")
-    LineStart = Text.rfind("\n", 0, Pos) + 1
-    Col = Pos - LineStart + 1
+    Line = G.editor_get_currline("pad")
+    Col = G.editor_get_currcol("pad")
     G.statusbar_set("win", "Ln ${Line}, Col ${Col}", 1)
 END SUB
 
@@ -71,9 +72,10 @@ SUB LoadText(Text)
     UpdateStatus(NULL)
 END SUB
 
-FUNCTION SaveTo()
-    IF State["path"] == "" THEN
-        RETURN SaveAs()
+SUB SaveTo()
+    IF State["path"] == EMPTY THEN
+        SaveAs()
+        RETURN
     END IF
     TRY
         F = open(State["path"], "w", encoding="utf-8")
@@ -82,32 +84,39 @@ FUNCTION SaveTo()
         State["dirty"] = false
         UpdateTitle()
         G.statusbar_set("win", "Saved " + TIME.strftime("%H:%M:%S"), 0)
-        RETURN true
     CATCH Exception AS Err
-        G.alert("Could not save\n" + State["path"] + "\n\n" + Err, "Save failed", "error")
-        RETURN false
+        G.alert("Could not save\n" + State["path"] + "\n\n" + Err,
+                "Save failed", "error")
     END TRY
-END FUNCTION
+END SUB
 
-FUNCTION SaveAs()
+SUB SaveAs()
     P = G.file_save_dialog("Save text file", WILDCARD, "untitled.txt", "", "win")
     IF P == NULL OR P == "" THEN
-        RETURN false
+        RETURN
     END IF
     State["path"] = P
-    RETURN SaveTo()
-END FUNCTION
+    TRY
+        F = open(State["path"], "w", encoding="utf-8")
+        F.write(G.editor_get_text("pad"))
+        F.close()
+        State["dirty"] = false
+        UpdateTitle()
+        G.statusbar_set("win", "Saved " + TIME.strftime("%H:%M:%S"), 0)
+    CATCH Exception AS Err
+        G.alert("Could not save\n" + State["path"] + "\n\n" + Err,
+                "Save failed", "error")
+    END TRY
+END SUB
 
 FUNCTION ConfirmDiscard()
-    IF State["dirty"] == false THEN
-        RETURN true
-    END IF
-    Answer = G.yes_no_cancel("Save changes to ${FileName()}?", "Notepad")
-    IF Answer == "cancel" THEN
-        RETURN false
-    END IF
-    IF Answer == "yes" THEN
-        RETURN SaveTo()
+    IF State["dirty"] == true THEN
+        Answer = G.yes_no_cancel("Save changes?", "Notepad")
+        IF Answer == "cancel" THEN
+            RETURN false
+        ELSE IF Answer == "yes" THEN
+            SaveTo()
+        END IF
     END IF
     RETURN true
 END FUNCTION
@@ -115,56 +124,31 @@ END FUNCTION
 # ----------------------------------------------------------------------------
 # File handlers
 # ----------------------------------------------------------------------------
-SUB NewFile(E)
-    DoNew()
-END SUB
 
-FUNCTION DoNew()
-    IF ConfirmDiscard() == false THEN
-        RETURN false
+SUB DoNew()
+    IF ConfirmDiscard() == true THEN
+        State["path"] = ""
+        LoadText("")
+        G.statusbar_set("win", "New document", 0)
     END IF
-    State["path"] = ""
-    LoadText("")
-    G.statusbar_set("win", "New document", 0)
-    RETURN true
-END FUNCTION
-
-SUB OpenFile(E)
-    DoOpen()
 END SUB
 
-FUNCTION DoOpen()
-    IF ConfirmDiscard() == false THEN
-        RETURN false
+SUB DoOpen()
+    IF ConfirmDiscard() == true THEN
+        P = G.file_open_dialog("Open text file", WILDCARD, "", "win")
+        IF P != NULL AND P != "" THEN
+            TRY
+                F = open(P, "r", encoding="utf-8", errors="replace")
+                Text = F.read()
+                F.close()
+                State["path"] = P
+                LoadText(Text)
+                G.statusbar_set("win", FileName(), 0)
+            CATCH Exception AS Err
+                G.alert("Could not open ${P}\n\n${Err}", "Open failed", "error")
+            END TRY
+        END IF
     END IF
-    P = G.file_open_dialog("Open text file", WILDCARD, "", "win")
-    IF P == NULL OR P == "" THEN
-        RETURN false
-    END IF
-    TRY
-        F = open(P, "r", encoding="utf-8", errors="replace")
-        Text = F.read()
-        F.close()
-        State["path"] = P
-        LoadText(Text)
-        G.statusbar_set("win", FileName(), 0)
-        RETURN true
-    CATCH Exception AS Err
-        G.alert("Could not open ${P}\n\n${Err}", "Open failed", "error")
-        RETURN false
-    END TRY
-END FUNCTION
-
-SUB SaveFile(E)
-    SaveTo()
-END SUB
-
-SUB SaveFileAs(E)
-    SaveAs()
-END SUB
-
-SUB ExitApp(E)
-    DoExit()
 END SUB
 
 FUNCTION DoExit()
@@ -178,29 +162,6 @@ END FUNCTION
 # ----------------------------------------------------------------------------
 # Edit handlers
 # ----------------------------------------------------------------------------
-SUB DoUndo(E)
-    G.editor_undo("pad")
-END SUB
-
-SUB DoRedo(E)
-    G.editor_redo("pad")
-END SUB
-
-SUB DoCut(E)
-    G.editor_cut("pad")
-END SUB
-
-SUB DoCopy(E)
-    G.editor_copy("pad")
-END SUB
-
-SUB DoPaste(E)
-    G.editor_paste("pad")
-END SUB
-
-SUB DoSelectAll(E)
-    G.editor_select_all("pad")
-END SUB
 
 SUB InsertTimeDate(E)
     G.editor_insert("pad", TIME.strftime("%I:%M %p %m/%d/%Y"))
@@ -240,26 +201,33 @@ END SUB
 # ----------------------------------------------------------------------------
 # Build the UI
 # ----------------------------------------------------------------------------
-G.window_open(name="win", title="Untitled - Notepad (pylua BASIC)",
+
+# window_open signature -> name, title, size, min_size
+G.window_open("win", "Untitled - Notepad (pylua BASIC)",
               size=(900, 650), min_size=(400, 300))
 
+# menu signature -> name, owner, label
+# menu_item basic signature -> name, owner, label, handler
+# menu_items detailed signature -> name, owner, label, handler +
+#                    -> help, kind, checked, enabled, bitmap
+
 G.menu("mFile", "win", "&File")
-G.menu_item("miNew", "mFile", "&New\tCtrl+N", NewFile)
-G.menu_item("miOpen", "mFile", "&Open...\tCtrl+O", OpenFile)
-G.menu_item("miSave", "mFile", "&Save\tCtrl+S", SaveFile)
-G.menu_item("miSaveAs", "mFile", "Save &As...\tCtrl+Shift+S", SaveFileAs)
+G.menu_item("miNew", "mFile", "&New\tCtrl+N", DoNew)
+G.menu_item("miOpen", "mFile", "&Open...\tCtrl+O", DoOpen)
+G.menu_item("miSave", "mFile", "&Save\tCtrl+S", SaveTo)
+G.menu_item("miSaveAs", "mFile", "Save &As...\tCtrl+Shift+S", SaveAs)
 G.menu_item("miSep1", "mFile", "-", NULL, kind="separator")
-G.menu_item("miExit", "mFile", "E&xit\tAlt+F4", ExitApp)
+G.menu_item("miExit", "mFile", "E&xit\tAlt+F4", DoExit)
 
 G.menu("mEdit", "win", "&Edit")
-G.menu_item("miUndo", "mEdit", "&Undo\tCtrl+Z", DoUndo)
-G.menu_item("miRedo", "mEdit", "&Redo\tCtrl+Y", DoRedo)
+G.menu_item("miUndo", "mEdit", "&Undo\tCtrl+Z", LAMBDA b: G.editor_undo("pad"))
+G.menu_item("miRedo", "mEdit", "&Redo\tCtrl+Y", LAMBDA b: G.editor_redo("pad"))
 G.menu_item("miSep2", "mEdit", "-", NULL, kind="separator")
-G.menu_item("miCut", "mEdit", "Cu&t\tCtrl+X", DoCut)
-G.menu_item("miCopy", "mEdit", "&Copy\tCtrl+C", DoCopy)
-G.menu_item("miPaste", "mEdit", "&Paste\tCtrl+V", DoPaste)
+G.menu_item("miCut", "mEdit", "Cu&t\tCtrl+X", LAMBDA b: G.editor_cut("pad"))
+G.menu_item("miCopy", "mEdit", "&Copy\tCtrl+C", LAMBDA b: G.editor_copy("pad"))
+G.menu_item("miPaste", "mEdit", "&Paste\tCtrl+V", LAMBDA b: G.editor_paste("pad"))
 G.menu_item("miSep3", "mEdit", "-", NULL, kind="separator")
-G.menu_item("miSelAll", "mEdit", "Select &All\tCtrl+A", DoSelectAll)
+G.menu_item("miSelAll", "mEdit", "Select &All\tCtrl+A", LAMBDA b: G.editor_select_all("pad"))
 G.menu_item("miSep4", "mEdit", "-", NULL, kind="separator")
 G.menu_item("miTimeDate", "mEdit", "Time/&Date\tF5", InsertTimeDate)
 

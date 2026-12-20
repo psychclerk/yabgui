@@ -5429,6 +5429,46 @@ def editor_get_pos(name: str) -> int:
     return -1
 
 
+def editor_get_currline(name: str) -> int:
+    """1-based line number of the caret.  0 on failure."""
+    w = _engine.widgets.get(name)
+    if w is None:
+        return 0
+    try:
+        if _is_stc(w):
+            return int(w.GetCurrentLine()) + 1
+        pos = -1
+        if hasattr(w, "GetInsertionPoint"):
+            pos = w.GetInsertionPoint()
+        if hasattr(w, "PositionToXY"):
+            r = w.PositionToXY(int(pos))
+            if isinstance(r, tuple) and len(r) == 3 and r[0]:
+                return r[2] + 1
+    except Exception:
+        return 0
+    return 0
+
+
+def editor_get_currcol(name: str) -> int:
+    """1-based column of the caret within its line.  0 on failure."""
+    w = _engine.widgets.get(name)
+    if w is None:
+        return 0
+    try:
+        if _is_stc(w):
+            return int(w.GetColumn(w.GetCurrentPos())) + 1
+        pos = -1
+        if hasattr(w, "GetInsertionPoint"):
+            pos = w.GetInsertionPoint()
+        if hasattr(w, "PositionToXY"):
+            r = w.PositionToXY(int(pos))
+            if isinstance(r, tuple) and len(r) == 3 and r[0]:
+                return r[1] + 1
+    except Exception:
+        return 0
+    return 0
+
+
 def editor_set_pos(name: str, pos: int, scroll: bool = True) -> bool:
     """Place the caret at `pos` (no selection) and optionally scroll to it."""
     w = _engine.widgets.get(name)
