@@ -30,6 +30,12 @@ nav ul { list-style: none; margin: 2px 0 8px; padding-left: 12px; }
 nav li a { color: var(--link); text-decoration: none; font-size: 12.5px; }
 nav li a:hover { text-decoration: underline; }
 main { flex: 1; padding: 20px 32px; max-width: 980px; }
+#menubtn {
+  background: #3333aa; color: #ffff55; border: 1px solid #ffff55;
+  border-radius: 4px; padding: 5px 14px; margin: 0 0 12px; cursor: pointer;
+  font: bold 13px "Segoe UI", Arial, sans-serif;
+}
+#menubtn:hover { background: #4444cc; }
 h1 {
   color: var(--head); font-size: 24px; border-bottom: 3px double #ffff55;
   padding-bottom: 6px;
@@ -552,6 +558,7 @@ p.note { color: var(--note); font-style: italic; }
 </ul></div>
 </nav>
 <main>
+<button id="menubtn" onclick="toggleNav()">&#9776; Index</button>
 <h1 id="top">pylua BASIC + yabgui &mdash; Help Manual</h1>
 <p>Welcome! This manual covers the <b>pylua BASIC dialect</b> (the language)
 and the <b>yabgui API</b> (every <code>G.something(...)</code> function),
@@ -5649,6 +5656,13 @@ State = G.load_state(&quot;myapp&quot;)</pre>
 </main>
 </div>
 <script>
+function navShown() {
+  return getComputedStyle(document.querySelector("nav")).display !== "none";
+}
+function toggleNav() {
+  var n = document.querySelector("nav");
+  n.style.display = navShown() ? "none" : "block";
+}
 function filter(q) {
   q = q.toLowerCase();
   document.querySelectorAll('nav .group').forEach(function (g) {
