@@ -767,7 +767,9 @@ SUB RunFile(E)
     Cmd = "Run: python pylua.py " + State["tabs"][N]["path"]
     PRINT(Cmd)
     G.statusbar_set("win", Cmd, 0)
-    SP.Popen([SYS.executable, PyluaExe(), OS.path.abspath(State["tabs"][N]["path"])])
+    FP = OS.path.abspath(State["tabs"][N]["path"])
+    SP.Popen([SYS.executable, PyluaExe(), FP],
+             cwd=OS.path.dirname(FP))
 END SUB
 
 SUB RunJitFile(E)
@@ -780,7 +782,9 @@ SUB RunJitFile(E)
         RETURN
     END IF
     SaveTab(N)
-    SP.Popen([SYS.executable, PyluaExe(), "--jit", OS.path.abspath(State["tabs"][N]["path"])])
+    FP = OS.path.abspath(State["tabs"][N]["path"])
+    SP.Popen([SYS.executable, PyluaExe(), "--jit", FP],
+             cwd=OS.path.dirname(FP))
     G.statusbar_set("win", "Running ${BaseTitle(N)} (jit)...", 0)
 END SUB
 
