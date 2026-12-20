@@ -575,6 +575,18 @@ def _safe_callback(cb: Callable, *args) -> Any:
         return None
 
 
+def _apply_colors(w, fgcolor=None, bgcolor=None):
+    """Apply foreground/background colours to a freshly made widget."""
+    try:
+        if fgcolor is not None:
+            w.SetForegroundColour(_wx_colour(fgcolor))
+        if bgcolor is not None:
+            w.SetBackgroundColour(_wx_colour(bgcolor))
+    except Exception:
+        pass
+    return w
+
+
 def _wrap_cb(cb: Callable) -> Optional[Callable]:
     """Return a wx-callable wrapper around ``cb``.
 
@@ -613,6 +625,32 @@ def _get_frame_for(owner: str) -> Optional[wx.Frame]:
     return None
 
 
+# ---------------------------------------------------------------------------
+# Named colour constants - usable as G.RED, G.COLORS["sky"], etc. Any of
+# these names (and standard CSS colour names) also work directly as strings.
+COLORS = {
+    "red": "#ff0000", "green": "#008000", "lime": "#00ff00",
+    "blue": "#0000ff", "yellow": "#ffff00", "orange": "#ffa500",
+    "purple": "#800080", "pink": "#ffc0cb", "brown": "#a52a2a",
+    "black": "#000000", "white": "#ffffff",
+    "gray": "#808080", "grey": "#808080",
+    "lightgray": "#d3d3d3", "darkgray": "#a9a9a9",
+    "cyan": "#00ffff", "magenta": "#ff00ff",
+    "navy": "#000080", "teal": "#008080", "olive": "#808000",
+    "maroon": "#800000",
+    "gold": "#ffd700", "silver": "#c0c0c0",
+    "crimson": "#dc143c", "indigo": "#4b0082", "violet": "#ee82ee",
+    "turquoise": "#40e0d0", "salmon": "#fa8072", "coral": "#ff7f50",
+    "khaki": "#f0e68c", "chocolate": "#d2691e",
+    "darkred": "#8b0000", "darkgreen": "#006400", "darkblue": "#00008b",
+    "lightyellow": "#ffffe0", "lightgreen": "#90ee90",
+    "lightblue": "#add8e6", "lightpink": "#ffb6c1",
+    "sky": "#87ceeb", "mint": "#98ff98", "cream": "#fffdd0",
+}
+
+for _n, _v in COLORS.items():
+    globals()[_n.upper()] = _v
+
 def _wx_colour(value: Any) -> wx.Colour:
     if isinstance(value, wx.Colour):
         return value
@@ -620,6 +658,9 @@ def _wx_colour(value: Any) -> wx.Colour:
         a = int(value[3]) if len(value) > 3 else 255
         return wx.Colour(int(value[0]), int(value[1]), int(value[2]), a)
     if isinstance(value, str):
+        named = COLORS.get(value.strip().lower())
+        if named:
+            return wx.Colour(named)
         return wx.Colour(value)
     return wx.NullColour
 
@@ -1370,7 +1411,8 @@ def window_restore_geometry(name: str, path: str = "window_geometry.json") -> bo
 def panel(name: str, owner: str = "", orientation: str = "vertical",
           proportion: int = 0, expand: bool = False, border: int = 0,
           align: Optional[str] = None, fixed: bool = False,
-          bg: Optional[Any] = None, padx=None, pady=None) -> Optional[wx.Panel]:
+          bg: Optional[Any] = None, padx=None, pady=None,
+           fgcolor=None, bgcolor=None) -> Optional[wx.Panel]:
     parent = _engine.views.get(owner)
     if not parent:
         return None
@@ -1386,6 +1428,7 @@ def panel(name: str, owner: str = "", orientation: str = "vertical",
         p.Layout()
     except Exception:
         pass
+    _apply_colors(p, fgcolor, bgcolor)
     return _add_widget(p, owner, proportion, expand, border, align, fixed, padx=padx, pady=pady)
 
 
@@ -2446,7 +2489,12 @@ def text(name: str, owner: str = "", text: str = "",
          font_size: Optional[int] = None,
          bold: bool = False, italic: bool = False, underline: bool = False,
          color: Optional[Any] = None, bg: Optional[Any] = None,
-         wrap: Optional[int] = None, padx=None, pady=None) -> Optional[wx.StaticText]:
+         wrap: Optional[int] = None, padx=None, pady=None,
+          fgcolor=None, bgcolor=None) -> Optional[wx.StaticText]:
+    if fgcolor is None and color is not None:
+        fgcolor = color
+    if bgcolor is None and bg is not None:
+        bgcolor = bg
     parent = _engine.views.get(owner)
     if not parent:
         return None
@@ -2473,6 +2521,7 @@ def text(name: str, owner: str = "", text: str = "",
     if wrap is not None and wrap > 0:
         w.Wrap(wrap)
     _engine.widgets[name] = w
+    _apply_colors(w, fgcolor, bgcolor)
     return _add_widget(w, owner, proportion, expand, border, align, fixed, padx=padx, pady=pady)
 
 
@@ -2498,7 +2547,12 @@ def button(name: str, owner: str = "", text: str = "",
            tooltip: str = "", bitmap: Optional[str] = None,
            default: bool = False, bg: Optional[Any] = None,
            fg: Optional[Any] = None, size: Optional[Tuple[int, int]] = None,
-           id: Optional[int] = None, padx=None, pady=None) -> Optional[wx.Button]:
+           id: Optional[int] = None, padx=None, pady=None,
+            fgcolor=None, bgcolor=None) -> Optional[wx.Button]:
+    if fgcolor is None and fg is not None:
+        fgcolor = fg
+    if bgcolor is None and bg is not None:
+        bgcolor = bg
     parent = _engine.views.get(owner)
     if not parent:
         return None
@@ -2522,6 +2576,7 @@ def button(name: str, owner: str = "", text: str = "",
     if default:
         w.SetDefault()
     _engine.widgets[name] = w
+    _apply_colors(w, fgcolor, bgcolor)
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
 
 
@@ -2551,7 +2606,8 @@ def toggle_button(name: str, owner: str = "", text: str = "",
                   value: bool = False,
                   on_toggle: Optional[Callable[[wx.CommandEvent], None]] = None,
                   proportion: int = 0, expand: bool = False, border: int = 0,
-                  align: Optional[str] = None, tooltip: str = "", padx=None, pady=None) -> Optional[wx.ToggleButton]:
+                  align: Optional[str] = None, tooltip: str = "", padx=None, pady=None,
+                   fgcolor=None, bgcolor=None) -> Optional[wx.ToggleButton]:
     parent = _engine.views.get(owner)
     if not parent:
         return None
@@ -2562,6 +2618,7 @@ def toggle_button(name: str, owner: str = "", text: str = "",
     if on_toggle:
         w.Bind(wx.EVT_TOGGLEBUTTON, _wrap_cb(on_toggle))
     _engine.widgets[name] = w
+    _apply_colors(w, fgcolor, bgcolor)
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
 
 
@@ -2569,7 +2626,8 @@ def checkbox(name: str, owner: str = "", text: str = "",
              value: bool = False,
              on_change: Optional[Callable[[wx.CommandEvent], None]] = None,
              proportion: int = 0, expand: bool = False, border: int = 0,
-             align: Optional[str] = None, tooltip: str = "", padx=None, pady=None) -> Optional[wx.CheckBox]:
+             align: Optional[str] = None, tooltip: str = "", padx=None, pady=None,
+              fgcolor=None, bgcolor=None) -> Optional[wx.CheckBox]:
     parent = _engine.views.get(owner)
     if not parent:
         return None
@@ -2580,6 +2638,7 @@ def checkbox(name: str, owner: str = "", text: str = "",
     if on_change:
         w.Bind(wx.EVT_CHECKBOX, _wrap_cb(on_change))
     _engine.widgets[name] = w
+    _apply_colors(w, fgcolor, bgcolor)
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
 
 
@@ -2895,7 +2954,8 @@ def textedit(name: str, owner: str = "", multiline: bool = False,
              proportion: int = -1, expand: Optional[bool] = None, border: int = 0,
              align: Optional[str] = None, font: Optional[Any] = None,
              max_length: Optional[int] = None,
-             tab_width: Optional[int] = None, padx=None, pady=None) -> Optional[wx.TextCtrl]:
+             tab_width: Optional[int] = None, padx=None, pady=None,
+              fgcolor=None, bgcolor=None) -> Optional[wx.TextCtrl]:
     """Single-line or multi-line text field.
 
     rich=True uses RichTextCtrl (supports coloured runs, find/replace, tabs).
@@ -2958,6 +3018,7 @@ def textedit(name: str, owner: str = "", multiline: bool = False,
     if on_enter:
         w.Bind(wx.EVT_TEXT_ENTER, _wrap_cb(on_enter))
     _engine.widgets[name] = w
+    _apply_colors(w, fgcolor, bgcolor)
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
 
 
@@ -2967,7 +3028,8 @@ def searchbox(name: str, owner: str = "", value: str = "",
               on_change: Optional[Callable[[wx.CommandEvent], None]] = None,
               on_cancel: Optional[Callable[[wx.CommandEvent], None]] = None,
               proportion: int = 0, expand: bool = True, border: int = 0,
-              align: Optional[str] = None, padx=None, pady=None) -> Optional[wx.SearchCtrl]:
+              align: Optional[str] = None, padx=None, pady=None,
+               fgcolor=None, bgcolor=None) -> Optional[wx.SearchCtrl]:
     parent = _engine.views.get(owner)
     if not parent:
         return None
@@ -2985,12 +3047,14 @@ def searchbox(name: str, owner: str = "", value: str = "",
     if on_cancel:
         w.Bind(wx.EVT_SEARCHCTRL_CANCEL_BTN, _wrap_cb(on_cancel))
     _engine.widgets[name] = w
+    _apply_colors(w, fgcolor, bgcolor)
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
 
 
 def spin(name: str, owner: str = "", min_val: int = 0, max_val: int = 100,
          value: int = 0, on_change=None, proportion: int = 0,
-         border: int = 0, expand: bool = False, padx=None, pady=None) -> Optional[wx.SpinCtrl]:
+         border: int = 0, expand: bool = False, padx=None, pady=None,
+          fgcolor=None, bgcolor=None) -> Optional[wx.SpinCtrl]:
     parent = _engine.views.get(owner)
     if not parent:
         return None
@@ -2998,6 +3062,7 @@ def spin(name: str, owner: str = "", min_val: int = 0, max_val: int = 100,
     if on_change:
         w.Bind(wx.EVT_SPINCTRL, _wrap_cb(on_change))
     _engine.widgets[name] = w
+    _apply_colors(w, fgcolor, bgcolor)
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
 
 
@@ -3005,7 +3070,8 @@ def spin_double(name: str, owner: str = "", min_val: float = 0.0,
                 max_val: float = 100.0, value: float = 0.0,
                 inc: float = 0.1, digits: int = 2,
                 on_change=None, proportion: int = 0, border: int = 0,
-                expand: bool = False, padx=None, pady=None) -> Optional[Any]:
+                expand: bool = False, padx=None, pady=None,
+                 fgcolor=None, bgcolor=None) -> Optional[Any]:
     """Floating-point spinner."""
     parent = _engine.views.get(owner)
     if not parent:
@@ -3019,6 +3085,7 @@ def spin_double(name: str, owner: str = "", min_val: float = 0.0,
     if on_change:
         w.Bind(wx.EVT_SPINCTRLDOUBLE, _wrap_cb(on_change))
     _engine.widgets[name] = w
+    _apply_colors(w, fgcolor, bgcolor)
     return _add_widget(w, owner, proportion, False, border, padx=padx, pady=pady)
 
 
@@ -3077,7 +3144,8 @@ def choice(name: str, owner: str = "", choices: Optional[Sequence[str]] = None,
            on_select: Optional[Callable[[wx.CommandEvent], None]] = None,
            proportion: int = 0, expand: bool = False, border: int = 0,
            align: Optional[str] = None, selection: int = -1,
-           tooltip: str = "", padx=None, pady=None) -> Optional[wx.Choice]:
+           tooltip: str = "", padx=None, pady=None,
+            fgcolor=None, bgcolor=None) -> Optional[wx.Choice]:
     parent = _engine.views.get(owner)
     if not parent:
         return None
@@ -3089,6 +3157,7 @@ def choice(name: str, owner: str = "", choices: Optional[Sequence[str]] = None,
     if on_select:
         w.Bind(wx.EVT_CHOICE, _wrap_cb(on_select))
     _engine.widgets[name] = w
+    _apply_colors(w, fgcolor, bgcolor)
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
 
 
@@ -3098,7 +3167,8 @@ def combobox(name: str, owner: str = "", choices: Optional[Sequence[str]] = None
              on_change: Optional[Callable[[wx.CommandEvent], None]] = None,
              proportion: int = 0, expand: bool = True, border: int = 0,
              align: Optional[str] = None, autocomplete: bool = False
-             , padx=None, pady=None) -> Optional[wx.ComboBox]:
+             , padx=None, pady=None,
+              fgcolor=None, bgcolor=None) -> Optional[wx.ComboBox]:
     parent = _engine.views.get(owner)
     if not parent:
         return None
@@ -3116,6 +3186,7 @@ def combobox(name: str, owner: str = "", choices: Optional[Sequence[str]] = None
     if on_change:
         w.Bind(wx.EVT_TEXT, _wrap_cb(on_change))
     _engine.widgets[name] = w
+    _apply_colors(w, fgcolor, bgcolor)
     return _add_widget(w, owner, proportion, expand, border, align, padx=padx, pady=pady)
 
 
@@ -3124,7 +3195,8 @@ def listbox(name: str, owner: str = "", items: Optional[Sequence[str]] = None,
             on_dclick: Optional[Callable[[wx.CommandEvent], None]] = None,
             multiselect: bool = False,
             proportion: int = 1, expand: bool = True, border: int = 0
-            , padx=None, pady=None) -> Optional[wx.ListBox]:
+            , padx=None, pady=None,
+             fgcolor=None, bgcolor=None) -> Optional[wx.ListBox]:
     parent = _engine.views.get(owner)
     if not parent:
         return None
@@ -3135,6 +3207,7 @@ def listbox(name: str, owner: str = "", items: Optional[Sequence[str]] = None,
     if on_dclick:
         w.Bind(wx.EVT_LISTBOX_DCLICK, _wrap_cb(on_dclick))
     _engine.widgets[name] = w
+    _apply_colors(w, fgcolor, bgcolor)
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
 
 
@@ -3143,7 +3216,8 @@ def check_listbox(name: str, owner: str = "",
                   checked: Optional[Sequence[bool]] = None,
                   on_change: Optional[Callable] = None,
                   proportion: int = 1, expand: bool = True,
-                  border: int = 0, padx=None, pady=None) -> Optional[wx.CheckListBox]:
+                  border: int = 0, padx=None, pady=None,
+                   fgcolor=None, bgcolor=None) -> Optional[wx.CheckListBox]:
     """A list of checkable items."""
     parent = _engine.views.get(owner)
     if not parent:
@@ -3157,6 +3231,7 @@ def check_listbox(name: str, owner: str = "",
     if on_change:
         w.Bind(wx.EVT_CHECKLISTBOX, _wrap_cb(on_change))
     _engine.widgets[name] = w
+    _apply_colors(w, fgcolor, bgcolor)
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
 
 
@@ -3187,7 +3262,8 @@ def listctrl(name: str, owner: str = "", columns: Optional[Sequence[str]] = None
              on_column_click: Optional[Callable[[wx.ListEvent], None]] = None,
              multiselect: bool = False,
              sortable: bool = True,
-             style: str = "report", padx=None, pady=None) -> Optional[wx.ListCtrl]:
+             style: str = "report", padx=None, pady=None,
+              fgcolor=None, bgcolor=None) -> Optional[wx.ListCtrl]:
     """Multi-column list (report mode) with optional column-click sorting."""
     parent = _engine.views.get(owner)
     if not parent:
@@ -3231,6 +3307,7 @@ def listctrl(name: str, owner: str = "", columns: Optional[Sequence[str]] = None
             evt.Skip()
         w.Bind(wx.EVT_LIST_COL_CLICK, _sort)
     _engine.widgets[name] = w
+    _apply_colors(w, fgcolor, bgcolor)
     return _add_widget(w, owner, proportion, expand, border, align, fixed,
                        padx=padx, pady=pady)
 
@@ -3483,7 +3560,8 @@ def treebox(name: str, owner: str = "", on_select=None, on_activate=None,
             proportion: int = 1, expand: bool = True,
             border: int = 0, hide_root: bool = True,
             root_label: str = "Root",
-            editable: bool = False, padx=None, pady=None) -> Optional[wx.TreeCtrl]:
+            editable: bool = False, padx=None, pady=None,
+             fgcolor=None, bgcolor=None) -> Optional[wx.TreeCtrl]:
     parent = _engine.views.get(owner)
     if not parent:
         return None
@@ -3502,6 +3580,7 @@ def treebox(name: str, owner: str = "", on_select=None, on_activate=None,
     if on_right_click:
         w.Bind(wx.EVT_TREE_ITEM_RIGHT_CLICK, _wrap_cb(on_right_click))
     _engine.widgets[name] = w
+    _apply_colors(w, fgcolor, bgcolor)
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
 
 
@@ -4272,7 +4351,8 @@ def slider(name: str, owner: str = "", min_val: int = 0, max_val: int = 100,
            value: int = 0, on_change=None, proportion: int = 0,
            expand: bool = True, border: int = 0, tick_freq: int = 0,
            orientation: str = "horizontal",
-           show_labels: bool = True, padx=None, pady=None) -> Optional[wx.Slider]:
+           show_labels: bool = True, padx=None, pady=None,
+            fgcolor=None, bgcolor=None) -> Optional[wx.Slider]:
     parent = _engine.views.get(owner)
     if not parent:
         return None
@@ -4291,12 +4371,14 @@ def slider(name: str, owner: str = "", min_val: int = 0, max_val: int = 100,
     if on_change:
         w.Bind(wx.EVT_SLIDER, _wrap_cb(on_change))
     _engine.widgets[name] = w
+    _apply_colors(w, fgcolor, bgcolor)
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
 
 
 def gauge(name: str, owner: str = "", max_val: int = 100, value: int = 0,
           proportion: int = 0, expand: bool = True, border: int = 0,
-          orientation: str = "horizontal", padx=None, pady=None) -> Optional[wx.Gauge]:
+          orientation: str = "horizontal", padx=None, pady=None,
+           fgcolor=None, bgcolor=None) -> Optional[wx.Gauge]:
     parent = _engine.views.get(owner)
     if not parent:
         return None
@@ -4305,6 +4387,7 @@ def gauge(name: str, owner: str = "", max_val: int = 100, value: int = 0,
     w = wx.Gauge(parent, range=max_val, style=style)
     w.SetValue(value)
     _engine.widgets[name] = w
+    _apply_colors(w, fgcolor, bgcolor)
     return _add_widget(w, owner, proportion, expand, border, padx=padx, pady=pady)
 
 
