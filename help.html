@@ -161,7 +161,7 @@ p.note { color: var(--note); font-style: italic; }
 <li><a href="#menus-submenus-shortcutsfn-submenu">submenu</a></li>
 <li><a href="#menus-submenus-shortcutsfn-menu_item">menu_item</a></li>
 <li><a href="#menus-submenus-shortcutsfn-menu_check">menu_check</a></li>
-<li><a href="#menus-submenus-shortcutsfn-menu_enable">menu_enable</a></li>
+<li><a href="#menus-submenus-shortcutsfn-menu_enable">menu_enable</a></li><li><a href="#menus-submenus-shortcutsfn-menu_checked">menu_checked</a></li>
 <li><a href="#menus-submenus-shortcutsfn-menu_item_text">menu_item_text</a></li>
 <li><a href="#menus-submenus-shortcutsfn-menubar_attach">menubar_attach</a></li>
 <li><a href="#menus-submenus-shortcutsfn-menubar_enable">menubar_enable</a></li>
@@ -356,7 +356,7 @@ p.note { color: var(--note); font-style: italic; }
 <li><a href="#rich-text-code-editorfn-editor_append">editor_append</a></li>
 <li><a href="#rich-text-code-editorfn-editor_goto_line">editor_goto_line</a></li>
 <li><a href="#rich-text-code-editorfn-editor_line_count">editor_line_count</a></li>
-<li><a href="#rich-text-code-editorfn-editor_get_sel">editor_get_sel</a></li>
+<li><a href="#rich-text-code-editorfn-editor_get_sel">editor_get_sel</a></li><li><a href="#rich-text-code-editorfn-editor_get_line">editor_get_line</a></li><li><a href="#rich-text-code-editorfn-editor_get_sel_text">editor_get_sel_text</a></li>
 <li><a href="#rich-text-code-editorfn-editor_set_sel">editor_set_sel</a></li>
 <li><a href="#rich-text-code-editorfn-editor_get_pos">editor_get_pos</a></li>
 <li><a href="#rich-text-code-editorfn-editor_set_pos">editor_set_pos</a></li>
@@ -379,7 +379,7 @@ p.note { color: var(--note); font-style: italic; }
 <li><a href="#rich-text-code-editorfn-editor_set_breakpoints">editor_set_breakpoints</a></li>
 <li><a href="#rich-text-code-editorfn-editor_toggle_breakpoint">editor_toggle_breakpoint</a></li>
 <li><a href="#rich-text-code-editorfn-editor_breakpoints">editor_breakpoints</a></li>
-<li><a href="#rich-text-code-editorfn-editor_focus">editor_focus</a></li>
+<li><a href="#rich-text-code-editorfn-editor_focus">editor_focus</a></li><li><a href="#rich-text-code-editorfn-editor_on_caret">editor_on_caret</a></li>
 <li><a href="#rich-text-code-editorfn-editor_set_language">editor_set_language</a></li>
 <li><a href="#rich-text-code-editorfn-editor_set_theme">editor_set_theme</a></li>
 <li><a href="#rich-text-code-editorfn-editor_get_language">editor_get_language</a></li>
@@ -495,7 +495,7 @@ p.note { color: var(--note); font-style: italic; }
 <li><a href="#dialogsfn-choice_dialog">choice_dialog</a></li>
 <li><a href="#dialogsfn-multi_choice_dialog">multi_choice_dialog</a></li>
 <li><a href="#dialogsfn-list_dialog">list_dialog</a></li>
-<li><a href="#dialogsfn-file_open_dialog">file_open_dialog</a></li>
+<li><a href="#dialogsfn-file_open_dialog">file_open_dialog</a></li><li><a href="#dialogsfn-read_text">read_text</a></li><li><a href="#dialogsfn-write_text">write_text</a></li>
 <li><a href="#dialogsfn-file_save_dialog">file_save_dialog</a></li>
 <li><a href="#dialogsfn-dir_dialog">dir_dialog</a></li>
 <li><a href="#dialogsfn-color_dialog">color_dialog</a></li>
@@ -1579,6 +1579,16 @@ G.menu_item(&quot;miWrap&quot;, &quot;mFile&quot;, &quot;Word &amp;Wrap&quot;, O
 <pre class="code">G.menu_check(name, owner, checked)</pre>
 </div>
 
+<div class="entry" id="menus-submenus-shortcutsfn-menu_checked">
+<h3>menu_checked</h3>
+<p class="doc">Read a checkable menu item&#x27;s state (False if not found).</p>
+<h4>Syntax</h4>
+<pre class="syntax">G.menu_checked(name, owner=&#x27;&#x27;)</pre>
+<h4>Example</h4>
+<pre class="code">IF G.menu_checked(&quot;miWrap&quot;) THEN
+    PRINT(&quot;wrap is on&quot;)
+END IF</pre>
+</div>
 <div class="entry" id="menus-submenus-shortcutsfn-menu_enable">
 <h3>menu_enable</h3>
 <p class="doc">&nbsp;</p>
@@ -3570,6 +3580,22 @@ V = G.sheet_get(S, &quot;B2&quot;)</pre>
 <pre class="code">G.editor_line_count(name)</pre>
 </div>
 
+<div class="entry" id="rich-text-code-editorfn-editor_get_sel_text">
+<h3>editor_get_sel_text</h3>
+<p class="doc">Text of the current selection (&quot;&quot; if nothing selected).</p>
+<h4>Syntax</h4>
+<pre class="syntax">G.editor_get_sel_text(name)</pre>
+<h4>Example</h4>
+<pre class="code">Sel = G.editor_get_sel_text(&quot;code&quot;)</pre>
+</div>
+<div class="entry" id="rich-text-code-editorfn-editor_get_line">
+<h3>editor_get_line</h3>
+<p class="doc">Text of 1-based `line` without its newline (&quot;&quot; if out of range).</p>
+<h4>Syntax</h4>
+<pre class="syntax">G.editor_get_line(name, line)</pre>
+<h4>Example</h4>
+<pre class="code">L = G.editor_get_line(&quot;code&quot;, 5)</pre>
+</div>
 <div class="entry" id="rich-text-code-editorfn-editor_get_sel">
 <h3>editor_get_sel</h3>
 <p class="doc">Return (start, end) of the current selection (0-based char offsets). On failure return None.  Works on both Scintilla and wx.TextCtrl.</p>
@@ -3847,6 +3873,16 @@ G.editor_toggle_breakpoint(&quot;code&quot;, 9)</pre>
 <pre class="code">G.editor_breakpoints(name)</pre>
 </div>
 
+<div class="entry" id="rich-text-code-editorfn-editor_on_caret">
+<h3>editor_on_caret</h3>
+<p class="doc">Call `handler(event)` whenever the caret moves or the selection
+changes (Scintilla UPDATEUI / TextCtrl update event). Use with
+editor_get_currline / editor_get_currcol for status bars.</p>
+<h4>Syntax</h4>
+<pre class="syntax">G.editor_on_caret(name, handler)</pre>
+<h4>Example</h4>
+<pre class="code">G.editor_on_caret(&quot;code&quot;, OnCaret)</pre>
+</div>
 <div class="entry" id="rich-text-code-editorfn-editor_focus">
 <h3>editor_focus</h3>
 <p class="doc">&nbsp;</p>
@@ -5044,6 +5080,23 @@ END IF</pre>
 <pre class="code">G.list_dialog(message, title, items, owner=None)</pre>
 </div>
 
+<div class="entry" id="dialogsfn-write_text">
+<h3>write_text</h3>
+<p class="doc">Write a whole text file (False on any error).</p>
+<h4>Syntax</h4>
+<pre class="syntax">G.write_text(path, text, encoding=&#x27;utf-8&#x27;)</pre>
+<h4>Example</h4>
+<pre class="code">Ok = G.write_text(&quot;data.txt&quot;, Text)</pre>
+</div>
+<div class="entry" id="dialogsfn-read_text">
+<h3>read_text</h3>
+<p class="doc">Read a whole text file (None on any error). Replaces the usual
+open/read/close TRY block in BASIC programs.</p>
+<h4>Syntax</h4>
+<pre class="syntax">G.read_text(path, encoding=&#x27;utf-8&#x27;)</pre>
+<h4>Example</h4>
+<pre class="code">Text = G.read_text(&quot;data.txt&quot;)</pre>
+</div>
 <div class="entry" id="dialogsfn-file_open_dialog">
 <h3>file_open_dialog</h3>
 <p class="doc">Open one file (or several if multiple=True -&gt; list of paths).</p>

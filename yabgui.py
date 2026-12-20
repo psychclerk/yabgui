@@ -1935,6 +1935,17 @@ def menu_check(name: str, owner: str, checked: bool) -> bool:
     return False
 
 
+def menu_checked(name: str, owner: str = "") -> bool:
+    """Read a checkable menu item's state (False if not found)."""
+    item = _engine.widgets.get(name)
+    try:
+        if isinstance(item, wx.MenuItem):
+            return bool(item.IsChecked())
+    except Exception:
+        pass
+    return False
+
+
 def menu_enable(name: str, owner: str, enabled: bool) -> bool:
     item = _engine.widgets.get(name)
     if isinstance(item, wx.MenuItem):
@@ -5358,6 +5369,28 @@ def _editor_resize_ln_margin(w) -> None:
         pass
 
 
+def editor_get_line(name: str, line: int) -> str:
+    """Text of 1-based `line` without its newline ("" if out of range)."""
+    w = _engine.widgets.get(name)
+    if w is None:
+        return ""
+    try:
+        n = int(line) - 1
+        if _is_stc(w):
+            if n < 0 or n >= w.GetLineCount():
+                return ""
+            return w.GetLine(n).rstrip("\r\n")
+        txt = ""
+        if hasattr(w, "GetValue"):
+            txt = w.GetValue()
+        lines = txt.split("\n")
+        if 0 <= n < len(lines):
+            return lines[n].rstrip("\r")
+    except Exception:
+        pass
+    return ""
+
+
 def editor_get_sel(name: str):
     """Return (start, end) of the current selection (0-based char offsets).
     On failure return None.  Works on both Scintilla and wx.TextCtrl."""
@@ -5378,6 +5411,27 @@ def editor_get_sel(name: str):
     except Exception:
         pass
     return None
+
+
+def editor_get_sel_text(name: str) -> str:
+    """Text of the current selection ("" if nothing selected)."""
+    w = _engine.widgets.get(name)
+    if w is None:
+        return ""
+    try:
+        sel = editor_get_sel(name)
+        if sel is None:
+            return ""
+        start, end_pos = int(sel[0]), int(sel[1])
+        if end_pos <= start:
+            return ""
+        if _is_stc(w):
+            return w.GetTextRange(start, end_pos)
+        if hasattr(w, "GetValue"):
+            return w.GetValue()[start:end_pos]
+    except Exception:
+        pass
+    return ""
 
 
 def editor_set_sel(name: str, start: int, end_pos: int = None) -> bool:
@@ -5886,6 +5940,25 @@ def editor_breakpoints(name: str):
         return [i for i in range(w.GetLineCount()) if w.MarkerGet(i) & 2]
     except Exception:
         return []
+
+
+def editor_on_caret(name: str, handler: Callable) -> bool:
+    """Call `handler(event)` whenever the caret moves or the selection
+    changes (Scintilla UPDATEUI / TextCtrl update event). Use with
+    editor_get_currline / editor_get_currcol for status bars."""
+    w = _engine.widgets.get(name)
+    if w is None or handler is None:
+        return False
+    try:
+        if _is_stc(w):
+            w.Bind(_stc.EVT_STC_UPDATEUI, _wrap_cb(handler))
+        elif hasattr(w, "Bind"):
+            w.Bind(wx.EVT_UPDATE_UI, _wrap_cb(handler))
+        else:
+            return False
+        return True
+    except Exception:
+        return False
 
 
 def editor_focus(name: str) -> bool:
@@ -8015,6 +8088,29 @@ def list_dialog(message: str, title: str, items: Sequence[str],
     return choice_dialog(message, title, items, owner)
 
 
+def read_text(path: str, encoding: str = "utf-8") -> Optional[str]:
+    """Read a whole text file (None on any error). Replaces the usual
+    open/read/close TRY block in BASIC programs."""
+    try:
+        f = open(path, "r", encoding=encoding, errors="replace")
+        text = f.read()
+        f.close()
+        return text
+    except Exception:
+        return None
+
+
+def write_text(path: str, text: str, encoding: str = "utf-8") -> bool:
+    """Write a whole text file (False on any error)."""
+    try:
+        f = open(path, "w", encoding=encoding)
+        f.write(text)
+        f.close()
+        return True
+    except Exception:
+        return False
+
+
 def file_open_dialog(message: str = "Open File",
                      wildcard: str = "All files (*.*)|*.*",
                      default_dir: str = "", owner: Optional[str] = None,
@@ -8049,6 +8145,8 @@ def file_save_dialog(message: str = "Save File",
                         style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT)
     path = dlg.GetPath() if dlg.ShowModal() == wx.ID_OK else None
     dlg.Destroy()
+    if not path:
+        return None
     return path
 
 
@@ -8062,6 +8160,8 @@ def dir_dialog(message: str = "Choose Folder", default_dir: str = "",
     dlg = wx.DirDialog(fr, message, defaultPath=default_dir, style=style)
     path = dlg.GetPath() if dlg.ShowModal() == wx.ID_OK else None
     dlg.Destroy()
+    if not path:
+        return None
     return path
 
 
