@@ -36,7 +36,8 @@ import os AS OS
 # ----------------------------------------------------------------------------
 State = {"next": 0, "active": 0, "order": [], "tabs": {}, "wrap": true,
          "plugins": {}, "langmode": "auto", "linenums": true, "bps": false,
-         "fold": false, "nav_shown": true}
+         "fold": false, "nav_shown": true, "file_shown": true, "recent": [],
+         "file_root": "", "fmap": {}}
 FuncLines = {}          # function name -> 0-based line (active tab)
 WILDCARD = "Text files (*.txt)|*.txt|All files (*.*)|*.*"
 
@@ -381,6 +382,7 @@ FUNCTION SaveTabAs(N)
         RETURN false
     END IF
     State["tabs"][N]["path"] = P
+    AddRecent(P)
     RETURN SaveTab(N)
 END FUNCTION
 
@@ -425,9 +427,8 @@ SUB NewTab(E)
     DoNewTab("", "", "")
 END SUB
 
-FUNCTION OpenIntoTab()
-    P = G.file_open_dialog("Open text file", WILDCARD, "", "win")
-    IF P == NULL THEN
+FUNCTION OpenPath(P)
+    IF P == NULL OR P == "" THEN
         RETURN false
     END IF
     Existing = TabByPath(P)
@@ -454,12 +455,104 @@ FUNCTION OpenIntoTab()
         RETURN false
     END TRY
     DoNewTab(Text, P, P)
+    AddRecent(P)
+    RefreshFileNav(NULL)
     G.statusbar_set("win", "Opened ${P}", 0)
     RETURN true
 END FUNCTION
 
+FUNCTION OpenIntoTab()
+    P = G.file_open_dialog("Open text file", WILDCARD, "", "win")
+    IF P == NULL THEN
+        RETURN false
+    END IF
+    RETURN OpenPath(P)
+END FUNCTION
+
 SUB OpenTab(E)
     OpenIntoTab()
+END SUB
+
+FUNCTION AddRecent(P)
+    IF P == NULL OR P == "" THEN
+        RETURN false
+    END IF
+    Kept = []
+    FOR I = 0, len(State["recent"]) - 1 DO
+        IF State["recent"][I] != P THEN
+            Kept.append(State["recent"][I])
+        END IF
+    END FOR
+    Kept.insert(0, P)
+    WHILE len(Kept) > 9 DO
+        Kept.pop()
+    END WHILE
+    State["recent"] = Kept
+    RefreshRecent()
+    RETURN true
+END FUNCTION
+
+SUB RefreshRecent()
+    FOR I = 0, 9 DO
+        L = "-"
+        IF I < len(State["recent"]) THEN
+            L = State["recent"][I]
+        END IF
+        G.menu_item_text("mri_" + string(I), "mRecent", L)
+        G.menu_enable("mri_" + string(I), "mRecent", I < len(State["recent"]))
+    END FOR
+END SUB
+
+FUNCTION OpenRecentAt(I)
+    IF I >= len(State["recent"]) THEN
+        RETURN false
+    END IF
+    P = State["recent"][I]
+    IF NOT OS.path.exists(P) THEN
+        G.statusbar_set("win", "File no longer exists: ${P}", 0)
+        RETURN false
+    END IF
+    RETURN OpenPath(P)
+END FUNCTION
+
+SUB OpenRecent0(E)
+    OpenRecentAt(0)
+END SUB
+
+SUB OpenRecent1(E)
+    OpenRecentAt(1)
+END SUB
+
+SUB OpenRecent2(E)
+    OpenRecentAt(2)
+END SUB
+
+SUB OpenRecent3(E)
+    OpenRecentAt(3)
+END SUB
+
+SUB OpenRecent4(E)
+    OpenRecentAt(4)
+END SUB
+
+SUB OpenRecent5(E)
+    OpenRecentAt(5)
+END SUB
+
+SUB OpenRecent6(E)
+    OpenRecentAt(6)
+END SUB
+
+SUB OpenRecent7(E)
+    OpenRecentAt(7)
+END SUB
+
+SUB OpenRecent8(E)
+    OpenRecentAt(8)
+END SUB
+
+SUB OpenRecent9(E)
+    OpenRecentAt(9)
 END SUB
 
 SUB OpenHere(E)
@@ -712,6 +805,93 @@ SUB ToggleBps(E)
     END FOR
 END SUB
 
+SUB ToggleFileNav(E)
+    State["file_shown"] = NOT State.get("file_shown", true)
+    IF State["file_shown"] THEN
+        G.splitter_split("outer", int(G.window_get("win", "size")[0] * 0.2),
+                         mode="vertical")
+        RefreshFileNav(NULL)
+    ELSE
+        G.splitter_unsplit("outer")
+    END IF
+END SUB
+
+FUNCTION FileNavRoot()
+    Root = OS.getcwd()
+    IF TabCount() > 0 THEN
+        P = State["tabs"][CurrentEdName()]["path"]
+        IF P != "" THEN
+            Root = OS.path.dirname(P)
+        END IF
+    END IF
+    RETURN Root
+END FUNCTION
+
+SUB RefreshFileNav(E)
+    IF NOT State.get("file_shown", true) THEN
+        RETURN
+    END IF
+    Root = FileNavRoot()
+    State["file_root"] = Root
+    State["fmap"] = {}
+    G.tree_clear("ftree")
+    IF NOT OS.path.exists(Root) THEN
+        RETURN
+    END IF
+    DirList = []
+    FileList = []
+    Names = OS.listdir(Root)
+    FOR I = 0, len(Names) - 1 DO
+        Full = OS.path.join(Root, Names[I])
+        IF OS.path.isdir(Full) THEN
+            DirList.append(Names[I])
+        ELSE
+            FileList.append(Names[I])
+        END IF
+    END FOR
+    DirList.sort()
+    FileList.sort()
+    FOR I = 0, len(DirList) - 1 DO
+        N = DirList[I]
+        Full = OS.path.join(Root, N)
+        State["fmap"][N] = Full
+        ItemName = "fn_d" + string(I)
+        G.tree_add("ftree", "", ItemName, N, Full)
+        TRY
+            Subs = OS.listdir(Full)
+            FOR J = 0, len(Subs) - 1 DO
+                SFull = OS.path.join(Full, Subs[J])
+                IF NOT OS.path.isdir(SFull) THEN
+                    State["fmap"][Subs[J]] = SFull
+                    G.tree_add("ftree", ItemName,
+                               "fn_s" + string(I) + "_" + string(J),
+                               Subs[J], SFull)
+                END IF
+            END FOR
+        CATCH Err
+            # unreadable folder: skip its contents
+        END TRY
+        G.tree_expand("ftree", ItemName)
+    END FOR
+    FOR I = 0, len(FileList) - 1 DO
+        N = FileList[I]
+        State["fmap"][N] = OS.path.join(Root, N)
+        G.tree_add("ftree", "", "fn_f" + string(I), N, OS.path.join(Root, N))
+    END FOR
+END SUB
+
+SUB OnFileActivate(E)
+    T = G.tree_get_selected_text("ftree")
+    IF T == "" THEN
+        RETURN
+    END IF
+    P = State["fmap"].get(T, "")
+    IF P == "" OR OS.path.isdir(P) THEN
+        RETURN
+    END IF
+    OpenPath(P)
+END SUB
+
 SUB ToggleNav(E)
     State["nav_shown"] = NOT State.get("nav_shown", true)
     IF State["nav_shown"] THEN
@@ -734,6 +914,7 @@ SUB OnTabChanged(E)
         RefreshAllLabels()
         ScanFunctions()
         UpdateStatus(NULL)
+        RefreshFileNav(NULL)
     END IF
 END SUB
 
@@ -753,6 +934,15 @@ G.menu_item("miSaveAs", "mFile", "Save &As...\tCtrl+Shift+S", SaveFileAs)
 G.menu_item("miSaveAll", "mFile", "Sa&ve All\tCtrl+Shift+A", SaveAllTabs)
 G.menu_item("miSepF2", "mFile", "-", NULL, kind="separator")
 G.menu_item("miClose", "mFile", "&Close Tab\tCtrl+W", CloseTab)
+G.menu_item("miSepF3", "mFile", "-", NULL, kind="separator")
+G.submenu("mRecent", "mFile", "&Recent Files")
+RECENT_HANDLERS = [OpenRecent0, OpenRecent1, OpenRecent2, OpenRecent3,
+                   OpenRecent4, OpenRecent5, OpenRecent6, OpenRecent7,
+                   OpenRecent8, OpenRecent9]
+FOR I = 0, 9 DO
+    G.menu_item("mri_" + string(I), "mRecent", "-", RECENT_HANDLERS[I],
+                enabled=false)
+END FOR
 G.menu_item("miExit", "mFile", "E&xit\tAlt+F4", ExitApp)
 
 G.menu("mEdit", "win", "&Edit")
@@ -773,6 +963,7 @@ G.menu_item("miFind", "mSearch", "&Find / Replace...\tCtrl+F", ShowFind)
 G.menu("mView", "win", "&View")
 G.menu_item("miWrap", "mView", "&Word Wrap", ToggleWrap, kind="check", checked=true)
 G.menu_item("miNav", "mView", "Function &Navigator", ToggleNav, kind="check", checked=true)
+G.menu_item("miFNav", "mView", "&File Navigator", ToggleFileNav, kind="check", checked=true)
 G.menu_item("miLinenums", "mView", "Line &Numbers", ToggleLinenums,
             kind="check", checked=true)
 G.menu_item("miFold", "mView", "Code &Folding", ToggleFold,
@@ -814,12 +1005,21 @@ G.toolbar_button("tb_find", "tb", "Find", NULL, ShowFind, "Find / Replace (Ctrl+
 
 G.statusbar("win", 3, [-1, 150, 240], "Ready")
 
-G.splitter("main", "win", orientation="horizontal", proportion=1, expand=true)
+G.splitter("outer", "win", orientation="horizontal", proportion=1, expand=true)
+G.splitter_add("filepane", "outer", orientation="vertical")
+G.splitter_add("editarea", "outer", orientation="vertical")
+G.splitter("main", "editarea", orientation="horizontal")
 G.splitter_add("editpane", "main", orientation="vertical")
 G.splitter_add("navpane", "main", orientation="vertical")
 WinW = G.window_get("win", "size")[0]
+G.splitter_split("outer", int(WinW * 0.2), mode="vertical")
+G.splitter_ratio("outer", 0.2)
 G.splitter_split("main", int(WinW * 0.85), mode="vertical")
-G.splitter_ratio("main", 0.8)
+G.splitter_ratio("main", 0.85)
+
+G.heading("fnav_title", owner="filepane", text="Files", level=3, border=8)
+G.treebox("ftree", owner="filepane", on_activate=OnFileActivate,
+          hide_root=true, root_label="Files")
 
 G.heading("nav_title", owner="navpane", text="Function Navigator", level=3, border=8)
 G.searchbox("navsearch", owner="navpane",
@@ -842,4 +1042,6 @@ DoNewTab("Welcome to Notepad Pro\n\n" +
          "- This very document demonstrates the navigator: try F4\n",
          "Welcome", "")
 G.after(400, UpdateStatus)
+RefreshRecent()
+RefreshFileNav(NULL)
 G.run()
