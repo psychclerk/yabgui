@@ -684,6 +684,35 @@ SUB RescanNow(E)
     G.statusbar_set("win", "Functions rescanned", 0)
 END SUB
 
+FUNCTION HelpPath()
+    # help.html sits next to the running program
+    RETURN OS.path.join(OS.path.dirname(OS.path.abspath(SYS.argv[0])),
+                        "help.html")
+END FUNCTION
+
+SUB HelpContents(E)
+    Path = HelpPath()
+    IF NOT OS.path.exists(Path) THEN
+        G.alert("help.html was not found next to the program:\n" + Path,
+                "Help", "warning")
+        RETURN
+    END IF
+    IF G._engine.widgets.get("helpview") == NULL THEN
+        G.window_open(name="helpwin", title="pylua BASIC + yabgui Help",
+                      size=(1000, 720))
+        Created = G.webview("helpview", owner="helpwin")
+        IF Created == NULL THEN
+            G.htmlview("helpview", owner="helpwin")
+        END IF
+    END IF
+    G.window_show("helpwin")
+    G.window_raise("helpwin")
+    Url = "file://" + OS.path.normpath(Path)
+    IF NOT G.webview_load("helpview", Url) THEN
+        G.htmlview_load("helpview", Path)
+    END IF
+END SUB
+
 SUB AboutApp(E)
     G.alert("Notepad Pro\n\nA multi-tab text editor written in the pylua\nBASIC dialect, built entirely with the yabgui API.\n\nTabs, toolbar, function navigator, search bar,\nstatus bar - no wx code anywhere.", "About Notepad Pro")
 END SUB
@@ -996,6 +1025,7 @@ G.menu_item("miThDark", "mTheme", "&Dark", PickDark,
             kind="radio", checked=false)
 
 G.menu("mHelp", "win", "&Help")
+G.menu_item("miHelp", "mHelp", "&Help Manual\tF1", HelpContents)
 G.menu_item("miAbout", "mHelp", "&About", AboutApp)
 
 
@@ -1058,6 +1088,7 @@ G.bind("tabs", "page_changed", OnTabChanged)
 
 G.shortcut("win", "Ctrl+F", ShowFind)
 G.shortcut("win", "F4", RescanNow)
+G.shortcut("win", "F1", HelpContents)
 
 DoNewTab("Welcome to Notepad Pro\n\n" +
          "A multi-tab text editor written in BASIC - the only import is\n" +
