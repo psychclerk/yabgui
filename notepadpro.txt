@@ -37,7 +37,7 @@ import os AS OS
 State = {"next": 0, "active": 0, "order": [], "tabs": {}, "wrap": true,
          "plugins": {}, "langmode": "auto", "linenums": true, "bps": false,
          "fold": false, "nav_shown": true, "file_shown": true, "recent": [],
-         "file_root": "", "fmap": {}}
+         "file_root": "", "fmap": {}, "flist": [], "fhist": [], "fidx": -1}
 FuncLines = {}          # function name -> 0-based line (active tab)
 WILDCARD = "Text files (*.txt)|*.txt|All files (*.*)|*.*"
 
@@ -812,8 +812,56 @@ SUB ToggleFileNav(E)
                          mode="vertical")
         RefreshFileNav(NULL)
     ELSE
-        G.splitter_unsplit("outer")
+        G.splitter_unsplit("outer", "first")
     END IF
+END SUB
+
+FUNCTION AllowedFile(N)
+    LN = N.lower()
+    IF LN.endswith(".bas") OR LN.endswith(".txt") OR LN.endswith(".lua") THEN
+        RETURN true
+    END IF
+    RETURN false
+END FUNCTION
+
+FUNCTION NavigateDir(P)
+    IF P == "" OR NOT OS.path.isdir(P) THEN
+        RETURN false
+    END IF
+    State["fhist"] = State["fhist"][0:State["fidx"] + 1]
+    State["fhist"].append(P)
+    State["fidx"] = len(State["fhist"]) - 1
+    State["file_root"] = P
+    RefreshFileNav(NULL)
+    RETURN true
+END FUNCTION
+
+SUB FNavBack(E)
+    IF State["fidx"] > 0 THEN
+        State["fidx"] = State["fidx"] - 1
+        State["file_root"] = State["fhist"][State["fidx"]]
+        RefreshFileNav(NULL)
+    END IF
+END SUB
+
+SUB FNavForward(E)
+    IF State["fidx"] < len(State["fhist"]) - 1 THEN
+        State["fidx"] = State["fidx"] + 1
+        State["file_root"] = State["fhist"][State["fidx"]]
+        RefreshFileNav(NULL)
+    END IF
+END SUB
+
+SUB FNavUp(E)
+    NavigateDir(OS.path.dirname(State["file_root"]))
+END SUB
+
+SUB FNavHome(E)
+    NavigateDir(OS.getcwd())
+END SUB
+
+SUB FNavRefresh(E)
+    RefreshFileNav(NULL)
 END SUB
 
 FUNCTION FileNavRoot()
@@ -831,11 +879,14 @@ SUB RefreshFileNav(E)
     IF NOT State.get("file_shown", true) THEN
         RETURN
     END IF
-    Root = FileNavRoot()
-    State["file_root"] = Root
+    IF State["file_root"] == "" THEN
+        State["file_root"] = FileNavRoot()
+    END IF
+    Root = State["file_root"]
     State["fmap"] = {}
-    G.tree_clear("ftree")
-    IF NOT OS.path.exists(Root) THEN
+    State["flist"] = []
+    G.listctrl_clear("flist")
+    IF NOT OS.path.isdir(Root) THEN
         RETURN
     END IF
     DirList = []
@@ -846,7 +897,9 @@ SUB RefreshFileNav(E)
         IF OS.path.isdir(Full) THEN
             DirList.append(Names[I])
         ELSE
-            FileList.append(Names[I])
+            IF AllowedFile(Names[I]) THEN
+                FileList.append(Names[I])
+            END IF
         END IF
     END FOR
     DirList.sort()
@@ -854,39 +907,26 @@ SUB RefreshFileNav(E)
     FOR I = 0, len(DirList) - 1 DO
         N = DirList[I]
         Full = OS.path.join(Root, N)
-        State["fmap"][N] = Full
-        ItemName = "fn_d" + string(I)
-        G.tree_add("ftree", "", ItemName, N, Full)
-        TRY
-            Subs = OS.listdir(Full)
-            FOR J = 0, len(Subs) - 1 DO
-                SFull = OS.path.join(Full, Subs[J])
-                IF NOT OS.path.isdir(SFull) THEN
-                    State["fmap"][Subs[J]] = SFull
-                    G.tree_add("ftree", ItemName,
-                               "fn_s" + string(I) + "_" + string(J),
-                               Subs[J], SFull)
-                END IF
-            END FOR
-        CATCH Err
-            # unreadable folder: skip its contents
-        END TRY
-        G.tree_expand("ftree", ItemName)
+        State["flist"].append(Full)
+        G.listctrl_add("flist", [N + "/"])
     END FOR
     FOR I = 0, len(FileList) - 1 DO
         N = FileList[I]
-        State["fmap"][N] = OS.path.join(Root, N)
-        G.tree_add("ftree", "", "fn_f" + string(I), N, OS.path.join(Root, N))
+        Full = OS.path.join(Root, N)
+        State["flist"].append(Full)
+        G.listctrl_add("flist", [N])
     END FOR
+    G.listctrl_autosize("flist", 0)
 END SUB
 
 SUB OnFileActivate(E)
-    T = G.tree_get_selected_text("ftree")
-    IF T == "" THEN
+    Idx = G.listctrl_selected("flist")
+    IF Idx < 0 OR Idx >= len(State["flist"]) THEN
         RETURN
     END IF
-    P = State["fmap"].get(T, "")
-    IF P == "" OR OS.path.isdir(P) THEN
+    P = State["flist"][Idx]
+    IF OS.path.isdir(P) THEN
+        NavigateDir(P)
         RETURN
     END IF
     OpenPath(P)
@@ -914,7 +954,15 @@ SUB OnTabChanged(E)
         RefreshAllLabels()
         ScanFunctions()
         UpdateStatus(NULL)
-        RefreshFileNav(NULL)
+        IF TabCount() > 0 THEN
+            P = State["tabs"][CurrentEdName()]["path"]
+            IF P != "" THEN
+                D = OS.path.dirname(P)
+                IF D != State["file_root"] AND OS.path.isdir(D) THEN
+                    NavigateDir(D)
+                END IF
+            END IF
+        END IF
     END IF
 END SUB
 
@@ -1017,9 +1065,20 @@ G.splitter_ratio("outer", 0.2)
 G.splitter_split("main", int(WinW * 0.85), mode="vertical")
 G.splitter_ratio("main", 0.85)
 
+G.panel("fnavtop", owner="filepane", orientation="horizontal")
+G.button("fnb_back", owner="fnavtop", text="<", on_click=FNavBack,
+         tooltip="Back", size=(34, 26))
+G.button("fnb_fwd", owner="fnavtop", text=">", on_click=FNavForward,
+         tooltip="Forward", size=(34, 26))
+G.button("fnb_up", owner="fnavtop", text="^", on_click=FNavUp,
+         tooltip="Up one folder", size=(34, 26))
+G.button("fnb_home", owner="fnavtop", text="H", on_click=FNavHome,
+         tooltip="Home folder", size=(34, 26))
+G.button("fnb_ref", owner="fnavtop", text="R", on_click=FNavRefresh,
+         tooltip="Refresh", size=(34, 26))
 G.heading("fnav_title", owner="filepane", text="Files", level=3, border=8)
-G.treebox("ftree", owner="filepane", on_activate=OnFileActivate,
-          hide_root=true, root_label="Files")
+G.listctrl("flist", owner="filepane", columns=["Files"],
+           on_dclick=OnFileActivate, sortable=false)
 
 G.heading("nav_title", owner="navpane", text="Function Navigator", level=3, border=8)
 G.searchbox("navsearch", owner="navpane",
@@ -1043,5 +1102,5 @@ DoNewTab("Welcome to Notepad Pro\n\n" +
          "Welcome", "")
 G.after(400, UpdateStatus)
 RefreshRecent()
-RefreshFileNav(NULL)
+NavigateDir(FileNavRoot())
 G.run()

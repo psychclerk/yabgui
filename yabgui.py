@@ -1598,10 +1598,12 @@ def splitter_split(name: str, sash_position: int = 200,
     sp = _engine.widgets.get(name)
     if isinstance(sp, wx.SplitterWindow):
         if not sp.IsSplit():
-            w1 = sp.GetWindow1()
-            w2 = sp.GetWindow2()
-            if w2 is None:
-                # pane was hidden via splitter_unsplit(): restore it
+            hidden = getattr(sp, "_yabgui_hidden_pane", "second")
+            if hidden == "first":
+                w1 = getattr(sp, "_yabgui_last_pane1", None)
+                w2 = sp.GetWindow1()
+            else:
+                w1 = sp.GetWindow1()
                 w2 = getattr(sp, "_yabgui_last_pane2", None)
             if w1 and w2:
                 if mode == "vertical":
@@ -1618,14 +1620,23 @@ def splitter_sash(name: str, position: int) -> None:
         sp.SetSashPosition(position)
 
 
-def splitter_unsplit(name: str) -> None:
+def splitter_unsplit(name: str, pane: str = "second") -> None:
     sp = _engine.widgets.get(name)
     if isinstance(sp, wx.SplitterWindow) and sp.IsSplit():
-        try:
-            sp._yabgui_last_pane2 = sp.GetWindow2()
-        except Exception:
-            pass
-        sp.Unsplit()
+        if pane == "first":
+            try:
+                sp._yabgui_last_pane1 = sp.GetWindow1()
+            except Exception:
+                pass
+            sp._yabgui_hidden_pane = "first"
+            sp.Unsplit(sp.GetWindow1())
+        else:
+            try:
+                sp._yabgui_last_pane2 = sp.GetWindow2()
+            except Exception:
+                pass
+            sp._yabgui_hidden_pane = "second"
+            sp.Unsplit()
 
 
 def splitter_ratio(name: str, ratio: float = 0.8) -> bool:
