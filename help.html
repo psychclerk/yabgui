@@ -69,6 +69,7 @@ table.params th, table.params td {
 }
 table.params th { background: #3333aa; color: var(--head); }
 p.doc { color: #ccccff; margin-top: 2px; }
+p.opts { color: #aaffff; background: #000055; border: 1px dashed #5555ff; border-radius: 4px; padding: 6px 10px; font-size: 13px; }
 p.note { color: var(--note); font-style: italic; }
 #top { color: var(--link); }
 @media (max-width: 800px) { nav { display: none; } }
@@ -1091,6 +1092,7 @@ G.window_autofit(&quot;win&quot;)</pre>
 <pre class="syntax">G.panel(name, owner=&#x27;&#x27;, orientation=&#x27;vertical&#x27;, proportion=0, expand=False, border=0, align=None, fixed=False, bg=None, padx=None, pady=None)</pre>
 <h4>Parameters</h4>
 <table class="params"><tr><th>Parameter</th><th>Default</th><th></th></tr><tr><td><code>name</code></td><td><code></code></td><td>required</td></tr><tr><td><code>owner</code></td><td><code>&#x27;&#x27;</code></td><td>optional</td></tr><tr><td><code>orientation</code></td><td><code>&#x27;vertical&#x27;</code></td><td>optional</td></tr><tr><td><code>proportion</code></td><td><code>0</code></td><td>optional</td></tr><tr><td><code>expand</code></td><td><code>False</code></td><td>optional</td></tr><tr><td><code>border</code></td><td><code>0</code></td><td>optional</td></tr><tr><td><code>align</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>fixed</code></td><td><code>False</code></td><td>optional</td></tr><tr><td><code>bg</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>padx</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>pady</code></td><td><code>None</code></td><td>optional</td></tr></table>
+<p class="opts"><b>orientation</b> options: <code>"vertical"</code> (default - a column) &middot; <code>"horizontal"</code> (a row). Same for <b>box</b>, <b>panel_scrolled</b>, <b>static_box</b>, <b>splitter_add</b> panes</p>
 <h4>Example</h4>
 <pre class="code">G.panel(&quot;body&quot;, owner=&quot;win&quot;, orientation=&quot;vertical&quot;)
 G.text(&quot;msg&quot;, owner=&quot;body&quot;, text=&quot;inside the panel&quot;)</pre>
@@ -1272,6 +1274,7 @@ G.grid_add(&quot;gp&quot;, &quot;name&quot;)</pre>
 <pre class="syntax">G.splitter(name, owner=&#x27;&#x27;, orientation=&#x27;horizontal&#x27;, proportion=1, expand=True, min_pane=50, border=0, align=None, fixed=False, padx=None, pady=None)</pre>
 <h4>Parameters</h4>
 <table class="params"><tr><th>Parameter</th><th>Default</th><th></th></tr><tr><td><code>name</code></td><td><code></code></td><td>required</td></tr><tr><td><code>owner</code></td><td><code>&#x27;&#x27;</code></td><td>optional</td></tr><tr><td><code>orientation</code></td><td><code>&#x27;horizontal&#x27;</code></td><td>optional</td></tr><tr><td><code>proportion</code></td><td><code>1</code></td><td>optional</td></tr><tr><td><code>expand</code></td><td><code>True</code></td><td>optional</td></tr><tr><td><code>min_pane</code></td><td><code>50</code></td><td>optional</td></tr><tr><td><code>border</code></td><td><code>0</code></td><td>optional</td></tr><tr><td><code>align</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>fixed</code></td><td><code>False</code></td><td>optional</td></tr><tr><td><code>padx</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>pady</code></td><td><code>None</code></td><td>optional</td></tr></table>
+<p class="opts"><b>orientation</b>: <code>"horizontal"</code> (default - side-by-side panes) &middot; <code>"vertical"</code> (stacked)</p>
 <h4>Example</h4>
 <pre class="code">G.splitter(&quot;sp&quot;, &quot;win&quot;, orientation=&quot;horizontal&quot;,
             proportion=1, expand=true)
@@ -1298,6 +1301,7 @@ G.splitter_split(&quot;sp&quot;, 200, mode=&quot;vertical&quot;)</pre>
 <pre class="syntax">G.splitter_split(name, sash_position=200, mode=&#x27;vertical&#x27;)</pre>
 <h4>Parameters</h4>
 <table class="params"><tr><th>Parameter</th><th>Default</th><th></th></tr><tr><td><code>name</code></td><td><code></code></td><td>required</td></tr><tr><td><code>sash_position</code></td><td><code>200</code></td><td>optional</td></tr><tr><td><code>mode</code></td><td><code>&#x27;vertical&#x27;</code></td><td>optional</td></tr></table>
+<p class="opts"><b>mode</b>: <code>"vertical"</code> (side-by-side, default) &middot; <code>"horizontal"</code> (stacked)</p>
 <h4>Example</h4>
 <pre class="code">G.splitter_split(name, sash_position=200, mode=&#x27;vertical&#x27;)</pre>
 </div>
@@ -1344,6 +1348,7 @@ G.splitter_ratio(&quot;sp&quot;, 0.2)</pre>
 <pre class="syntax">G.tabview(name, owner=&#x27;&#x27;, proportion=1, expand=True, border=0, align=None, style=&#x27;top&#x27;, padx=None, pady=None)</pre>
 <h4>Parameters</h4>
 <table class="params"><tr><th>Parameter</th><th>Default</th><th></th></tr><tr><td><code>name</code></td><td><code></code></td><td>required</td></tr><tr><td><code>owner</code></td><td><code>&#x27;&#x27;</code></td><td>optional</td></tr><tr><td><code>proportion</code></td><td><code>1</code></td><td>optional</td></tr><tr><td><code>expand</code></td><td><code>True</code></td><td>optional</td></tr><tr><td><code>border</code></td><td><code>0</code></td><td>optional</td></tr><tr><td><code>align</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>style</code></td><td><code>&#x27;top&#x27;</code></td><td>optional</td></tr><tr><td><code>padx</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>pady</code></td><td><code>None</code></td><td>optional</td></tr></table>
+<p class="opts"><b>style</b> options (tab position): <code>"top"</code> (default) &middot; <code>"bottom"</code> &middot; <code>"left"</code> &middot; <code>"right"</code></p>
 <h4>Example</h4>
 <pre class="code">G.tabview(&quot;tabs&quot;, owner=&quot;win&quot;, style=&quot;top&quot;, expand=true)</pre>
 </div>
@@ -1569,6 +1574,7 @@ G.submenu(&quot;mRecent&quot;, &quot;mFile&quot;, &quot;&amp;Recent Files&quot;)
 <pre class="syntax">G.menu_item(name, owner, text, handler=None, id=None, help=&#x27;&#x27;, kind=&#x27;normal&#x27;, checked=False, enabled=True, bitmap=None)</pre>
 <h4>Parameters</h4>
 <table class="params"><tr><th>Parameter</th><th>Default</th><th></th></tr><tr><td><code>name</code></td><td><code></code></td><td>required</td></tr><tr><td><code>owner</code></td><td><code></code></td><td>required</td></tr><tr><td><code>text</code></td><td><code></code></td><td>required</td></tr><tr><td><code>handler</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>id</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>help</code></td><td><code>&#x27;&#x27;</code></td><td>optional</td></tr><tr><td><code>kind</code></td><td><code>&#x27;normal&#x27;</code></td><td>optional</td></tr><tr><td><code>checked</code></td><td><code>False</code></td><td>optional</td></tr><tr><td><code>enabled</code></td><td><code>True</code></td><td>optional</td></tr><tr><td><code>bitmap</code></td><td><code>None</code></td><td>optional</td></tr></table>
+<p class="opts"><b>kind</b> options: <code>"normal"</code> (default) &middot; <code>"check"</code> (checkable item) &middot; <code>"radio"</code> &middot; <code>"separator"</code> (pass text "-" and handler NULL)</p>
 <h4>Example</h4>
 <pre class="code">G.menu_item(&quot;miSave&quot;, &quot;mFile&quot;, &quot;&amp;Save\tCtrl+S&quot;, OnSave)
 G.menu_item(&quot;miWrap&quot;, &quot;mFile&quot;, &quot;Word &amp;Wrap&quot;, OnWrap, kind=&quot;check&quot;,
@@ -1736,6 +1742,7 @@ G.shortcut(&quot;win&quot;, &quot;F5&quot;, OnRun)</pre>
 <pre class="syntax">G.toolbar(name, owner, style=&#x27;flat&#x27;)</pre>
 <h4>Parameters</h4>
 <table class="params"><tr><th>Parameter</th><th>Default</th><th></th></tr><tr><td><code>name</code></td><td><code></code></td><td>required</td></tr><tr><td><code>owner</code></td><td><code></code></td><td>required</td></tr><tr><td><code>style</code></td><td><code>&#x27;flat&#x27;</code></td><td>optional</td></tr></table>
+<p class="opts"><b>style</b> options: <code>"flat"</code> (default) &middot; <code>"text"</code> (text labels) &middot; <code>"horz_text"</code> (text labels, horizontal layout - used by notepadpro) &middot; <code>"icons"</code> &middot; <code>"horz"</code> &middot; <code>"right"</code> &middot; <code>"bottom"</code> &middot; <code>"noicons"</code></p>
 <h4>Example</h4>
 <pre class="code">G.toolbar(&quot;tb&quot;, &quot;win&quot;, style=&quot;horz_text&quot;)
 G.toolbar_button(&quot;tbNew&quot;, &quot;tb&quot;, &quot;New&quot;, NULL, OnNew,
@@ -1750,6 +1757,7 @@ G.toolbar_button(&quot;tbSep&quot;, &quot;tb&quot;, &quot;&quot;, NULL, NULL, &q
 <pre class="syntax">G.toolbar_button(name, owner, text=&#x27;&#x27;, bitmap_path=None, handler=None, tooltip=&#x27;&#x27;, kind=&#x27;button&#x27;, bitmap_kind=&#x27;execute&#x27;, size=(16, 16))</pre>
 <h4>Parameters</h4>
 <table class="params"><tr><th>Parameter</th><th>Default</th><th></th></tr><tr><td><code>name</code></td><td><code></code></td><td>required</td></tr><tr><td><code>owner</code></td><td><code></code></td><td>required</td></tr><tr><td><code>text</code></td><td><code>&#x27;&#x27;</code></td><td>optional</td></tr><tr><td><code>bitmap_path</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>handler</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>tooltip</code></td><td><code>&#x27;&#x27;</code></td><td>optional</td></tr><tr><td><code>kind</code></td><td><code>&#x27;button&#x27;</code></td><td>optional</td></tr><tr><td><code>bitmap_kind</code></td><td><code>&#x27;execute&#x27;</code></td><td>optional</td></tr><tr><td><code>size</code></td><td><code>(16, 16)</code></td><td>optional</td></tr></table>
+<p class="opts"><b>kind</b> options: <code>"button"</code> (default) &middot; <code>"check"</code> &middot; <code>"radio"</code> &middot; <code>"dropdown"</code> &middot; <code>"separator"</code> (text "" and handler NULL). <b>bitmap_kind</b> picks a stock icon: <code>execute</code>, <code>run</code>, <code>open</code>, <code>save</code>, <code>saveas</code>, <code>new</code>, <code>print</code>, <code>help</code>, <code>plus</code>, <code>minus</code>, <code>refresh</code>, <code>undo</code>, <code>redo</code>, <code>quit</code>, <code>exit</code>, <code>info</code>, <code>warning</code>, <code>error</code>, <code>question</code>, <code>config</code>, <code>find</code>, <code>replace</code>, <code>copy</code>, <code>cut</code>, <code>paste</code>, <code>delete</code>, <code>folder</code>, <code>file</code>, <code>home</code>, <code>back</code>, <code>forward</code>, <code>up</code></p>
 <h4>Example</h4>
 <pre class="code">G.toolbar_button(name, owner, text=&#x27;&#x27;, bitmap_path=None, handler=None, tooltip=&#x27;&#x27;, kind=&#x27;button&#x27;, bitmap_kind=&#x27;execute&#x27;, size=(16, 16))</pre>
 </div>
@@ -2232,6 +2240,7 @@ G.textedit(&quot;pwd&quot;, owner=&quot;win&quot;, value=&quot;&quot;, password=
 <pre class="syntax">G.listctrl(name, owner=&#x27;&#x27;, columns=None, proportion=1, expand=True, border=0, align=None, fixed=False, on_select=None, on_dclick=None, on_column_click=None, multiselect=False, sortable=True, style=&#x27;report&#x27;, padx=None, pady=None)</pre>
 <h4>Parameters</h4>
 <table class="params"><tr><th>Parameter</th><th>Default</th><th></th></tr><tr><td><code>name</code></td><td><code></code></td><td>required</td></tr><tr><td><code>owner</code></td><td><code>&#x27;&#x27;</code></td><td>optional</td></tr><tr><td><code>columns</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>proportion</code></td><td><code>1</code></td><td>optional</td></tr><tr><td><code>expand</code></td><td><code>True</code></td><td>optional</td></tr><tr><td><code>border</code></td><td><code>0</code></td><td>optional</td></tr><tr><td><code>align</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>fixed</code></td><td><code>False</code></td><td>optional</td></tr><tr><td><code>on_select</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>on_dclick</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>on_column_click</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>multiselect</code></td><td><code>False</code></td><td>optional</td></tr><tr><td><code>sortable</code></td><td><code>True</code></td><td>optional</td></tr><tr><td><code>style</code></td><td><code>&#x27;report&#x27;</code></td><td>optional</td></tr><tr><td><code>padx</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>pady</code></td><td><code>None</code></td><td>optional</td></tr></table>
+<p class="opts"><b>style</b> options: <code>"report"</code> (default - columns) &middot; <code>"list"</code> &middot; <code>"icon"</code></p>
 <h4>Example</h4>
 <pre class="code">G.listctrl(&quot;lv&quot;, owner=&quot;win&quot;, columns=[&quot;Name&quot;, &quot;Size&quot;])
 G.listctrl_add(&quot;lv&quot;, [&quot;readme.txt&quot;, &quot;2 KB&quot;])
@@ -3508,6 +3517,7 @@ V = G.sheet_get(S, &quot;B2&quot;)</pre>
 <pre class="syntax">G.editor(name, owner=&#x27;&#x27;, value=&#x27;&#x27;, proportion=1, expand=True, border=0, readonly=False, language=&#x27;python&#x27;, theme=&#x27;dark&#x27;, face=&#x27;Consolas&#x27;, size=12, line_numbers=True, on_change=None, indent=4, fold=True, padx=None, pady=None)</pre>
 <h4>Parameters</h4>
 <table class="params"><tr><th>Parameter</th><th>Default</th><th></th></tr><tr><td><code>name</code></td><td><code></code></td><td>required</td></tr><tr><td><code>owner</code></td><td><code>&#x27;&#x27;</code></td><td>optional</td></tr><tr><td><code>value</code></td><td><code>&#x27;&#x27;</code></td><td>optional</td></tr><tr><td><code>proportion</code></td><td><code>1</code></td><td>optional</td></tr><tr><td><code>expand</code></td><td><code>True</code></td><td>optional</td></tr><tr><td><code>border</code></td><td><code>0</code></td><td>optional</td></tr><tr><td><code>readonly</code></td><td><code>False</code></td><td>optional</td></tr><tr><td><code>language</code></td><td><code>&#x27;python&#x27;</code></td><td>optional</td></tr><tr><td><code>theme</code></td><td><code>&#x27;dark&#x27;</code></td><td>optional</td></tr><tr><td><code>face</code></td><td><code>&#x27;Consolas&#x27;</code></td><td>optional</td></tr><tr><td><code>size</code></td><td><code>12</code></td><td>optional</td></tr><tr><td><code>line_numbers</code></td><td><code>True</code></td><td>optional</td></tr><tr><td><code>on_change</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>indent</code></td><td><code>4</code></td><td>optional</td></tr><tr><td><code>fold</code></td><td><code>True</code></td><td>optional</td></tr><tr><td><code>padx</code></td><td><code>None</code></td><td>optional</td></tr><tr><td><code>pady</code></td><td><code>None</code></td><td>optional</td></tr></table>
+<p class="opts"><b>language</b> options: <code>"pylua"</code> (BASIC dialect keywords + all API names) &middot; <code>"python"</code> (default) &middot; <code>"text"</code> (plain) &middot; <code>"html"</code> &middot; <code>"xml"</code> &middot; <code>"css"</code> &middot; <code>"json"</code> &middot; <code>"sql"</code> &middot; <code>"c"</code> &middot; <code>"cpp"</code> &middot; <code>"javascript"</code>. <b>theme</b>: <code>"dark"</code> (default) &middot; <code>"light"</code> &middot; <code>"qbasic"</code></p>
 <h4>Example</h4>
 <pre class="code">G.editor(&quot;code&quot;, owner=&quot;page1&quot;, value=Source, language=&quot;pylua&quot;,
          line_numbers=true, fold=false, on_change=OnChange)</pre>
@@ -3809,6 +3819,7 @@ V = G.sheet_get(S, &quot;B2&quot;)</pre>
 <pre class="syntax">G.editor_set_wrap(name, mode=&#x27;word&#x27;)</pre>
 <h4>Parameters</h4>
 <table class="params"><tr><th>Parameter</th><th>Default</th><th></th></tr><tr><td><code>name</code></td><td><code></code></td><td>required</td></tr><tr><td><code>mode</code></td><td><code>&#x27;word&#x27;</code></td><td>optional</td></tr></table>
+<p class="opts"><b>mode</b> options: <code>"word"</code> (default) &middot; <code>"char"</code> &middot; <code>"none"</code> (no wrapping)</p>
 <h4>Example</h4>
 <pre class="code">G.editor_set_wrap(&quot;code&quot;, &quot;word&quot;)   REM &quot;none&quot; to turn off</pre>
 </div>
@@ -3911,6 +3922,7 @@ editor_get_currline / editor_get_currcol for status bars.</p>
 <pre class="syntax">G.editor_set_language(name, language)</pre>
 <h4>Parameters</h4>
 <table class="params"><tr><th>Parameter</th><th>Default</th><th></th></tr><tr><td><code>name</code></td><td><code></code></td><td>required</td></tr><tr><td><code>language</code></td><td><code></code></td><td>required</td></tr></table>
+<p class="opts"><b>language</b> options: same list as the editor widget - "pylua", "python", "text", "html", "xml", "css", "json", "sql", "c", "cpp", "javascript"</p>
 <h4>Example</h4>
 <pre class="code">G.editor_set_language(name, language)</pre>
 </div>
@@ -3922,6 +3934,7 @@ editor_get_currline / editor_get_currcol for status bars.</p>
 <pre class="syntax">G.editor_set_theme(name, theme)</pre>
 <h4>Parameters</h4>
 <table class="params"><tr><th>Parameter</th><th>Default</th><th></th></tr><tr><td><code>name</code></td><td><code></code></td><td>required</td></tr><tr><td><code>theme</code></td><td><code></code></td><td>required</td></tr></table>
+<p class="opts"><b>theme</b> options: <code>"dark"</code> &middot; <code>"light"</code> &middot; <code>"qbasic"</code> (blue/yellow)</p>
 <h4>Example</h4>
 <pre class="code">G.editor_set_theme(name, theme)</pre>
 </div>
@@ -4935,6 +4948,7 @@ G.emit(&quot;btn&quot;)                   REM fire it manually</pre>
 <pre class="syntax">G.alert(message, title=&#x27;Alert&#x27;, alert_type=&#x27;info&#x27;)</pre>
 <h4>Parameters</h4>
 <table class="params"><tr><th>Parameter</th><th>Default</th><th></th></tr><tr><td><code>message</code></td><td><code></code></td><td>required</td></tr><tr><td><code>title</code></td><td><code>&#x27;Alert&#x27;</code></td><td>optional</td></tr><tr><td><code>alert_type</code></td><td><code>&#x27;info&#x27;</code></td><td>optional</td></tr></table>
+<p class="opts"><b>alert_type</b> options: <code>"info"</code> (default) &middot; <code>"warning"</code> &middot; <code>"error"</code> &middot; <code>"question"</code> &middot; <code>"okcancel"</code></p>
 <h4>Example</h4>
 <pre class="code">G.alert(&quot;Finished!&quot;)
 G.alert(&quot;Something broke&quot;, &quot;Error&quot;, &quot;error&quot;)
