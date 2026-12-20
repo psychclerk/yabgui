@@ -690,29 +690,25 @@ FUNCTION HelpPath()
                         "help.html")
 END FUNCTION
 
-SUB HelpContents(E)
-    Path = HelpPath()
+SUB OpenDoc(FileName, Label)
+    Path = OS.path.join(OS.path.dirname(OS.path.abspath(SYS.argv[0])),
+                        FileName)
     IF NOT OS.path.exists(Path) THEN
-        G.alert("help.html was not found next to the program:\n" + Path,
+        G.alert(FileName + " was not found next to the program:\n" + Path,
                 "Help", "warning")
         RETURN
     END IF
-    IF G._engine.widgets.get("helpview") == NULL THEN
-        G.window_open(name="helpwin", title="pylua BASIC + yabgui Help",
-                      size=(1000, 720))
-        Created = G.webview("helpview", owner="helpwin")
-        IF Created == NULL THEN
-            # no HTML5 webview: open the manual in the default browser
-            import webbrowser AS WB
-            WB.open("file:///" + Path.replace("\\", "/"))
-            G.statusbar_set("win", "Help opened in your browser", 0)
-            RETURN
-        END IF
-    END IF
-    G.window_show("helpwin")
-    G.window_raise("helpwin")
-    Url = "file://" + OS.path.normpath(Path)
-    G.webview_load("helpview", Url)
+    import webbrowser AS WB
+    WB.open("file:///" + Path.replace("\\", "/").lstrip("/"))
+    G.statusbar_set("win", Label + " opened in your browser", 0)
+END SUB
+
+SUB HelpContents(E)
+    OpenDoc("help.html", "Help manual")
+END SUB
+
+SUB TutorContents(E)
+    OpenDoc("tutor.html", "Tutorial")
 END SUB
 
 SUB AboutApp(E)
@@ -1032,6 +1028,7 @@ G.menu_item("miThDark", "mTheme", "&Dark", PickDark,
 
 G.menu("mHelp", "win", "&Help")
 G.menu_item("miHelp", "mHelp", "&Help Manual\tF1", HelpContents)
+G.menu_item("miTutor", "mHelp", "&Tutorial", TutorContents)
 G.menu_item("miAbout", "mHelp", "&About", AboutApp)
 
 
