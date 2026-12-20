@@ -36,7 +36,7 @@ import os AS OS
 # ----------------------------------------------------------------------------
 State = {"next": 0, "active": 0, "order": [], "tabs": {}, "wrap": true,
          "plugins": {}, "langmode": "auto", "linenums": true, "bps": false,
-         "fold": false, "nav_shown": true, "file_shown": true, "recent": [],
+         "fold": false, "nav_shown": true, "file_shown": false, "recent": [],
          "file_root": "", "fmap": {}, "flist": [], "fhist": [], "fidx": -1}
 FuncLines = {}          # function name -> 0-based line (active tab)
 WILDCARD = "Text files (*.txt)|*.txt|All files (*.*)|*.*"
@@ -808,7 +808,7 @@ END SUB
 SUB ToggleFileNav(E)
     State["file_shown"] = NOT State.get("file_shown", true)
     IF State["file_shown"] THEN
-        G.splitter_split("outer", int(G.window_get("win", "size")[0] * 0.2),
+        G.splitter_split("outer", int(G.window_get("win", "size")[0] * 0.12),
                          mode="vertical")
         RefreshFileNav(NULL)
     ELSE
@@ -1011,7 +1011,7 @@ G.menu_item("miFind", "mSearch", "&Find / Replace...\tCtrl+F", ShowFind)
 G.menu("mView", "win", "&View")
 G.menu_item("miWrap", "mView", "&Word Wrap", ToggleWrap, kind="check", checked=true)
 G.menu_item("miNav", "mView", "Function &Navigator", ToggleNav, kind="check", checked=true)
-G.menu_item("miFNav", "mView", "&File Navigator", ToggleFileNav, kind="check", checked=true)
+G.menu_item("miFNav", "mView", "&File Navigator", ToggleFileNav, kind="check", checked=false)
 G.menu_item("miLinenums", "mView", "Line &Numbers", ToggleLinenums,
             kind="check", checked=true)
 G.menu_item("miFold", "mView", "Code &Folding", ToggleFold,
@@ -1063,8 +1063,8 @@ G.splitter("main", "editarea", orientation="horizontal")
 G.splitter_add("editpane", "main", orientation="vertical")
 G.splitter_add("navpane", "main", orientation="vertical")
 WinW = G.window_get("win", "size")[0]
-G.splitter_split("outer", int(WinW * 0.2), mode="vertical")
-G.splitter_ratio("outer", 0.2)
+G.splitter_ratio("outer", 0.12)
+G.splitter_unsplit("outer", "first")
 G.splitter_split("main", int(WinW * 0.85), mode="vertical")
 G.splitter_ratio("main", 0.85)
 
