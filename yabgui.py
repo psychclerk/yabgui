@@ -2659,7 +2659,10 @@ def hyperlink(name: str, owner: str, label: str = "", url: str = "",
 
 
 def label(name: str, owner: str = "", text_: str = "", **kw) -> Optional[wx.StaticText]:
-    """Alias for `text` (kept for readability)."""
+    """Alias for `text` (kept for readability). Accepts both `text_=` and
+    the natural `text=` spelling."""
+    if "text" in kw:
+        text_ = kw.pop("text")
     return text(name, owner=owner, text=text_, **kw)
 
 
