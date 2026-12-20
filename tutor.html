@@ -1,0 +1,1019 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>pylua BASIC Tutorial</title>
+<style>
+:root {
+  --bg: #0000aa; --panel: #000088; --text: #ffffff; --head: #ffff55;
+  --link: #55ffff; --codebg: #000033; --syntx: #55ff55; --note: #aaaaff;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.55 "Segoe UI", Arial, sans-serif;
+}
+#wrap { display: flex; min-height: 100vh; }
+nav {
+  width: 250px; background: var(--panel); padding: 12px;
+  position: sticky; top: 0; height: 100vh; overflow-y: auto; flex-shrink: 0;
+}
+#search {
+  width: 100%; padding: 6px; margin-bottom: 10px; border: 1px solid #55f;
+  background: var(--codebg); color: var(--text); font: 13px Consolas, monospace;
+}
+.gtitle {
+  color: var(--head); font-weight: bold; margin: 10px 0 2px;
+  border-bottom: 1px solid #55f; padding-bottom: 2px; cursor: pointer;
+}
+nav ul { list-style: none; margin: 2px 0 8px; padding-left: 12px; }
+nav li a { color: var(--link); text-decoration: none; font-size: 12.5px; }
+nav li a:hover { text-decoration: underline; }
+main { flex: 1; padding: 20px 32px; max-width: 980px; }
+h1 {
+  color: var(--head); font-size: 24px; border-bottom: 3px double #ffff55;
+  padding-bottom: 6px;
+}
+h2 {
+  color: var(--head); font-size: 20px; margin-top: 0;
+  border-bottom: 1px solid #5555ff; padding-bottom: 4px;
+}
+.lesson {
+  background: #000066; border: 1px solid #5555ff; border-radius: 6px;
+  padding: 14px 20px; margin: 18px 0;
+}
+p.sub { color: #ccccff; margin-top: 2px; font-style: italic; }
+pre {
+  background: var(--codebg); border: 1px solid #4444cc; border-radius: 4px;
+  padding: 8px 10px; overflow-x: auto;
+  font: 13px/1.45 Consolas, "Courier New", monospace; color: #ccccff;
+}
+pre.code { color: #ffffff; }
+code {
+  font: 12.5px Consolas, "Courier New", monospace; background: var(--codebg);
+  padding: 1px 4px; border-radius: 3px; color: #aaffaa;
+}
+p.note { color: var(--note); font-style: italic; }
+ul { margin: 6px 0; }
+</style>
+</head>
+<body>
+<div id="wrap">
+<nav>
+  <input id="search" placeholder="filter lessons..." oninput="filter(this.value)">
+  <div><a href="#top" style="color: #55ffff;">Back to top</a></div>
+<div class="group"><div class="gtitle">Course</div><ul>
+<li><a href="#setup">Lesson 1 - Setup &amp; Your First Program</a></li>
+<li><a href="#lang">Lesson 2 - Language Basics</a></li>
+<li><a href="#flow">Lesson 3 - Making Decisions &amp; Loops</a></li>
+<li><a href="#subs">Lesson 4 - SUB, FUNCTION and LAMBDA</a></li>
+<li><a href="#colls">Lesson 5 - Strings, Lists &amp; Dictionaries</a></li>
+<li><a href="#errors">Lesson 6 - Error Handling &amp; Classes</a></li>
+<li><a href="#gui1">Lesson 7 - Your First Interactive GUI</a></li>
+<li><a href="#gui2">Lesson 8 - Getting Text In</a></li>
+<li><a href="#lists">Lesson 9 - Showing Data: listctrl</a></li>
+<li><a href="#files">Lesson 10 - Files &amp; Persistence</a></li>
+<li><a href="#layout">Lesson 11 - Layouts That Resize</a></li>
+<li><a href="#chrome">Lesson 12 - Menus, Toolbars &amp; Shortcuts</a></li>
+<li><a href="#editor">Lesson 13 - The Code Editor Widget</a></li>
+<li><a href="#tabs">Lesson 14 - Tabs: a Mini Multi-File Editor</a></li>
+<li><a href="#data">Lesson 15 - Databases: sqlite3</a></li>
+<li><a href="#timers">Lesson 16 - Timers &amp; Background Work</a></li>
+<li><a href="#big">Lesson 17 - Anatomy of a Complex App</a></li>
+<li><a href="#pitfalls">Lesson 18 - Pitfalls &amp; Idioms Cheat-Sheet</a></li>
+</ul></div>
+</nav>
+<main>
+<h1 id="top">pylua BASIC - Guided Tutorial</h1>
+<p>Eighteen lessons take you from "what is a variable" to building
+complex apps like notepadpro. Every example is a complete, runnable
+program unless marked otherwise. Keep <b>help.html</b> open beside it
+as the reference.</p>
+<div class="lesson" id="setup">
+<h2>Lesson 1 - Setup &amp; Your First Program</h2>
+<p class="sub">What you need and how to run it</p>
+
+<p>You need three things in one folder:</p>
+<pre>pylua.py        # the interpreter
+yabgui.py       # the GUI library
+myapp.txt       # your program (any .txt file)</pre>
+<p>Run it from a terminal:</p>
+<pre>python pylua.py myapp.txt          # run directly
+python pylua.py --jit myapp.txt    # transpile to Python first (faster)</pre>
+<p>Your first program - save it as <b>hello.txt</b> and run it:</p>
+<pre class="code">import yabgui AS G
+
+G.window_open(name="win", title="Hello", size=(400, 200))
+G.text("msg", owner="win", text="Hello, pylua BASIC!")
+G.run()</pre>
+<h4>How it works</h4>
+<ul>
+<li><code>import yabgui AS G</code> - every GUI function hangs off the
+module object <b>G</b>.</li>
+<li><code>window_open</code> creates the main window; <code>name=</code>
+is the handle you use everywhere else.</li>
+<li><code>text(...)</code> puts a static label inside the window
+(<code>owner=</code> says where).</li>
+<li><code>G.run()</code> starts the event loop - always the last line.</li>
+</ul>
+<h4>Try it</h4>
+<p class="note">Change the title, the message, and the window size. Then
+add a second <code>G.text(...)</code> line - where does it appear?</p>
+
+</div>
+<div class="lesson" id="lang">
+<h2>Lesson 2 - Language Basics</h2>
+<p class="sub">Variables, types, PRINT, and comments</p>
+
+<p>Before any GUI, get comfortable with the language itself. This program
+runs in the console:</p>
+<pre class="code">Name = "Jagdish"
+Age = 30
+Height = 1.78
+LikesGUI = true
+
+PRINT("Name: " + Name)
+PRINT("Age: " + STRING(Age))
+PRINT("next year: ${Age + 1}")   # ${...} evaluates any expression
+PRINT(TYPE(Age))                 # int - also str, float, bool, list, dict</pre>
+<h4>The rules</h4>
+<ul>
+<li>Variables appear on first assignment - no DIM, no type declarations.</li>
+<li>Basic types: int, float, string, boolean (<code>true</code> /
+<code>false</code>), <code>NULL</code> (absent value), list
+<code>[]</code>, dict <code>{}</code>.</li>
+<li><code>+</code> joins two strings or adds two numbers - never mixes:
+convert with <code>STRING(42)</code>, <code>INT("42")</code>,
+<code>FLOAT("3.5")</code>.</li>
+<li><code>"${expr}"</code> interpolates - often easier than +.</li>
+<li>Comments start with <code>#</code>.</li>
+</ul>
+<h4>Operators</h4>
+<pre>+  -  *  /       # arithmetic (/ always gives float)
+7 // 2           # 3    integer division
+7 % 3            # 1    remainder (there is no MOD keyword)
+2 ** 10          # 1024 power
+"ab" * 3         # "ababab"
+==  !=  &lt;  &gt;  &lt;=  &gt;=
+NOT  AND  OR     # logic (there is no ! )
+X += 5           # compound assignment (also -=  *=  /=)</pre>
+<h4>Try it</h4>
+<p class="note">Write a program that computes and prints a shopping
+total: three prices in variables, then "total: ${...}".</p>
+
+</div>
+<div class="lesson" id="flow">
+<h2>Lesson 3 - Making Decisions &amp; Loops</h2>
+<p class="sub">IF, ELSE IF, SELECT CASE, FOR, WHILE</p>
+
+<pre class="code">Age = 20
+
+IF Age &gt;= 18 THEN
+    PRINT("adult")
+ELSE IF Age &gt;= 13 THEN
+    PRINT("teen")
+ELSE
+    PRINT("kid")
+END IF
+
+# one-line form (still needs its END IF):
+IF Age == 20 THEN PRINT("exactly twenty") END IF</pre>
+<p class="note">Write <b>ELSE IF</b> as two words. Every IF needs an END
+IF.</p>
+<h4>SELECT CASE</h4>
+<pre class="code">SELECT CASE State
+    CASE "run"
+        PRINT("running")
+    CASE "stop", "pause"      # several values in one CASE
+        PRINT("halted")
+    CASE ELSE
+        PRINT("unknown")
+END SELECT</pre>
+<h4>Loops</h4>
+<pre class="code">FOR I = 1, 5 DO          # inclusive: 1,2,3,4,5
+    PRINT(I)
+END FOR
+
+FOR I = 0, 10, 2 DO      # with step: 0,2,4,6,8,10
+    PRINT(I)
+END FOR
+
+FOR X IN ["a", "b", "c"] DO    # for-each over a list
+    PRINT(X)
+END FOR
+
+N = 3
+WHILE N &gt; 0 DO
+    PRINT(N)
+    N = N - 1
+END WHILE</pre>
+<pre class="code">FOR I = 1, 10 DO
+    IF I % 2 == 0 THEN
+        CONTINUE          # skip even numbers
+    END IF
+    IF I &gt; 7 THEN
+        BREAK             # leave the loop
+    END IF
+    PRINT(I)
+END FOR</pre>
+<h4>Try it</h4>
+<p class="note">Print the 5-times table with a FOR loop, then FizzBuzz
+(1-30): multiples of 3 print "Fizz", of 5 "Buzz", of both "FizzBuzz".</p>
+
+</div>
+<div class="lesson" id="subs">
+<h2>Lesson 4 - SUB, FUNCTION and LAMBDA</h2>
+<p class="sub">Organising code, event handlers, closures</p>
+
+<p>A <b>SUB</b> performs an action; a <b>FUNCTION</b> returns a value.
+Both can take default parameters and keyword arguments.</p>
+<pre class="code">FUNCTION Add(A, B)
+    RETURN A + B
+END FUNCTION
+
+FUNCTION Greet(Name, Greeting="Hello")
+    RETURN Greeting + ", " + Name
+END FUNCTION
+
+PRINT(Greet("Ann"))                  # Hello, Ann
+PRINT(Greet("Ann", Greeting="Yo"))   # Yo, Ann - keyword argument
+
+SUB ShowTotal(A, B)
+    PRINT("total: ${Add(A, B)}")     # SUBs can call FUNCTIONs
+END SUB
+ShowTotal(2, 3)</pre>
+<h4>Why handlers are SUBs</h4>
+<p>yabgui calls your SUB when something happens; the SUB receives the wx
+event as its parameter:</p>
+<pre class="code">SUB OnClick(E)
+    PRINT("clicked!")
+END SUB
+G.button("b", owner="win", text="Press me", on_click=OnClick)</pre>
+<p class="note">Pass the SUB <i>by name</i> - no quotes, no parentheses.
+<code>on_click=OnClick()</code> would CALL it and pass its result.</p>
+<h4>LAMBDA - one-line functions</h4>
+<pre class="code">Double = LAMBDA X: X * 2
+PRINT(Double(7))                     # 14
+
+G.button("b", owner="win", text="Reset",
+         on_click=LAMBDA E: PRINT("reset!"))</pre>
+<h4>The closure trap (important!)</h4>
+<pre class="code"># WRONG: every lambda sees the FINAL value of I
+Fs = []
+FOR I = 1, 3 DO
+    Fs.append(LAMBDA: I)
+END FOR
+PRINT(Fs[0]())        # 3 - not 1!
+
+# RIGHT: a factory binds one value per call
+FUNCTION MakeK(I)
+    RETURN LAMBDA: I
+END FUNCTION
+Fs = []
+FOR I = 1, 3 DO
+    Fs.append(MakeK(I))
+END FOR
+PRINT(Fs[0]())        # 1</pre>
+<h4>Try it</h4>
+<p class="note">Write FUNCTION Celsius(F) and FUNCTION Fahrenheit(C),
+then convert a list of temperatures with a loop.</p>
+
+</div>
+<div class="lesson" id="colls">
+<h2>Lesson 5 - Strings, Lists &amp; Dictionaries</h2>
+<p class="sub">The data types real apps are built from</p>
+
+<h4>Strings</h4>
+<pre class="code">s = "Hello World"
+s.lower()                  # hello world  (also upper, title, strip)
+s.replace("World", "BASIC")
+s.find("World")            # 6, or -1 when absent
+s.startswith("He")         # true   (also endswith)
+"a,b,c".split(",")         # ["a", "b", "c"]
+"-".join(["a", "b"])       # a-b
+LEN(s)                     # 11
+s[0:5]                     # "Hello"  (slicing, 0-based)
+s[0]                       # "H"
+
+PRINT("${s} has ${LEN(s)} characters")     # interpolation
+PRINT("n=%s x=%.2f" % (5, 3.14159))        # printf-style</pre>
+<h4>Lists</h4>
+<pre class="code">Items = [30, 10, 20]
+Items.append(40)
+Items.insert(0, 5)         # add at a position
+Last = Items.pop()         # remove + return the last
+Items.remove(10)           # remove by value
+Items.sort()
+LEN(Items)
+Items[0]                   # first element
+Items[1:3]                 # slice</pre>
+<h4>Dictionaries - the backbone of GUI state</h4>
+<pre class="code">Person = {"name": "Ann", "age": 30}
+Person["age"] = 31
+Person["job"] = "dev"              # add a key
+Person.get("nick")                 # NULL when missing - safe read
+Person.keys()                      # all keys
+FOR K IN Person DO
+    PRINT(K + " = " + STRING(Person[K]))
+END FOR</pre>
+<h4>Nesting - how GUI apps hold their state</h4>
+<pre class="code">State = {
+    "path": "",
+    "dirty": false,
+    "tabs": {}
+}
+State["tabs"]["tab_1"] = {"name": "untitled.txt", "lines": 0}
+IF State["tabs"]["tab_1"]["dirty"] == false THEN
+    PRINT("clean")
+END IF</pre>
+<p class="note">Why a State dict? SUB bodies cannot rebind module-level
+variables - assignment inside a SUB creates a local. But they CAN mutate
+a dict. Every app you will build uses this pattern.</p>
+<h4>Try it</h4>
+<p class="note">Build a State dict for a music player: current song,
+volume, and a playlist list. Write SUBs to add and remove songs.</p>
+
+</div>
+<div class="lesson" id="errors">
+<h2>Lesson 6 - Error Handling &amp; Classes</h2>
+<p class="sub">TRY / CATCH / FINALLY / RAISE, and classes</p>
+
+<pre class="code">TRY
+    F = open("data.txt", "r", encoding="utf-8")
+    Text = F.read()
+    F.close()
+CATCH Err                        # binds the error message
+    PRINT("failed: ${Err}")
+FINALLY
+    PRINT("this always runs")
+END TRY</pre>
+<p class="note">The catch clause must be the typed form
+<code>CATCH Exception AS Err</code> if you want to use the error - a bare
+<code>CATCH Err</code> does NOT create the variable Err.</p>
+<pre class="code">TRY
+    RAISE ValueError("custom problem")
+CATCH Exception AS E
+    PRINT("caught: ${E}")
+END TRY</pre>
+<p>yabgui also has ready-made file helpers that swallow the TRY block:</p>
+<pre class="code">Text = G.read_text("data.txt")      # NULL on any error
+Ok = G.write_text("data.txt", Text) # false on any error</pre>
+<h4>Classes</h4>
+<pre class="code">CLASS Animal
+    FUNCTION __init__(self, name)
+        self.name = name
+    END FUNCTION
+
+    FUNCTION speak(self)
+        RETURN self.name + " makes a sound"
+    END FUNCTION
+END CLASS
+
+A = Animal("Rex")
+PRINT(A.speak())</pre>
+<h4>Try it</h4>
+<p class="note">Write a CLASS BankAccount with deposit / withdraw
+(raising ValueError on overdraft) and a loop that exercises both.</p>
+
+</div>
+<div class="lesson" id="gui1">
+<h2>Lesson 7 - Your First Interactive GUI</h2>
+<p class="sub">Window, button, label, events - a counter app</p>
+
+<p>Build this counter step by step. Complete program:</p>
+<pre class="code">import yabgui AS G
+
+State = {"count": 0}
+
+SUB Render()
+    G.window_set("win", "title", "Count: ${State['count']} - Counter")
+    G.set_prop("value", "text", STRING(State["count"]))
+END SUB
+
+SUB OnPlus(E)
+    State["count"] = State["count"] + 1
+    Render()
+END SUB
+
+SUB OnMinus(E)
+    State["count"] = State["count"] - 1
+    Render()
+END SUB
+
+SUB OnReset(E)
+    State["count"] = 0
+    Render()
+END SUB
+
+G.window_open(name="win", title="Counter", size=(320, 180))
+G.panel("row", owner="win", orientation="horizontal")
+G.button("minus", owner="row", text="-", on_click=OnMinus)
+G.button("plus", owner="row", text="+", on_click=OnPlus)
+G.button("reset", owner="row", text="Reset", on_click=OnReset)
+G.text("value", owner="win", text="0", font_size=32, bold=true)
+Render()
+G.run()</pre>
+<h4>Concepts</h4>
+<ul>
+<li><b>State dict</b> - the single source of truth.</li>
+<li><b>Render SUB</b> - one place that repaints the UI from state.
+Every handler mutates state then calls Render. This pattern scales to
+any app size.</li>
+<li><code>panel</code> groups widgets in a row (orientation=
+"horizontal") or column ("vertical" - the default).</li>
+<li><code>window_set</code> changes live properties (title, size...);
+<code>set_prop(name, "text", ...)</code> updates a label in place -
+create widgets once, then update them.</li>
+</ul>
+<h4>Try it</h4>
+<p class="note">Add a step selector (a <code>G.slider</code>) so + and -
+change the count by the slider value.</p>
+
+</div>
+<div class="lesson" id="gui2">
+<h2>Lesson 8 - Getting Text In</h2>
+<p class="sub">textedit fields, dialogs, search box - a greeter/form app</p>
+
+<pre class="code">import yabgui AS G
+
+SUB OnGreet(E)
+    Name = G.widget_get_value("who").strip()
+    IF Name == "" THEN
+        G.alert("Please enter a name!", "Missing", "warning")
+        RETURN
+    END IF
+    G.alert("Hello, " + Name + "!", "Greetings")
+END SUB
+
+G.window_open(name="win", title="Greeter", size=(420, 160))
+G.panel("row1", owner="win", orientation="horizontal")
+G.text("lbl", owner="row1", text="Your name: ", border=8)
+G.textedit("who", owner="row1", placeholder="type here",
+           proportion=1, border=6)
+G.button("go", owner="row1", text="Greet", on_click=OnGreet, border=6)
+G.run()</pre>
+<h4>More input widgets</h4>
+<pre class="code"># checkbox + choice
+G.checkbox("agree", owner="win", text="I agree", checked=false)
+G.choice("color", owner="win", choices=["red", "green", "blue"],
+         selection=0, on_select=OnColor)
+G.spin("qty", owner="win", min_value=1, max_value=99, value=1)
+
+# read them back
+PRINT(G.widget_get_value("agree"))           # checkbox -&gt; true/false
+PRINT(G.widget_get_value("qty"))             # spin -&gt; number
+PRINT(G.get_prop("color", "selection"))      # choice -&gt; selected text</pre>
+<h4>Standard dialogs</h4>
+<pre class="code">Name = G.input_dialog("Your name:", "Input", "world", "win")
+IF Name != NULL THEN
+    PRINT("hello ${Name}")
+END IF
+
+N = G.number_dialog("How many?", "Count", 1, 1, 100, "win")
+C = G.choice_dialog("Pick one:", "Choose", ["A", "B", "C"])
+IF G.confirm("Save changes?") THEN
+    PRINT("saving")
+END IF
+
+A = G.yes_no_cancel("Save before exiting?", "App")
+# A is "yes", "no" or "cancel"</pre>
+<h4>Try it</h4>
+<p class="note">Build a mini survey: three questions (checkbox, choice,
+spin), a Submit button, and an alert summarising the answers.</p>
+
+</div>
+<div class="lesson" id="lists">
+<h2>Lesson 9 - Showing Data: listctrl</h2>
+<p class="sub">A task list app with add / complete / filter</p>
+
+<pre class="code">import yabgui AS G
+
+State = {"tasks": [], "done": []}
+
+SUB Render()
+    G.listctrl_clear("tasks")
+    State["ids"] = []
+    FOR I = 0, len(State["tasks"]) - 1 DO
+        Mark = ""
+        IF State["done"][I] THEN
+            Mark = "[done] "
+        END IF
+        G.listctrl_add("tasks", [Mark + State["tasks"][I]])
+        State["ids"].append(I)
+    END FOR
+END SUB
+
+SUB OnAdd(E)
+    Text = G.widget_get_value("newtask").strip()
+    IF Text == "" THEN
+        RETURN
+    END IF
+    State["tasks"].append(Text)
+    State["done"].append(false)
+    G.widget_set_value("newtask", "")
+    Render()
+END SUB
+
+SUB OnToggle(E)
+    Idx = G.listctrl_selected("tasks")
+    IF Idx &lt; 0 THEN
+        RETURN
+    END IF
+    Real = State["ids"][Idx]
+    State["done"][Real] = NOT State["done"][Real]
+    Render()
+END SUB
+
+G.window_open(name="win", title="Tasks", size=(420, 380))
+G.panel("top", owner="win", orientation="horizontal")
+G.textedit("newtask", owner="top", placeholder="new task...",
+           proportion=1, border=6)
+G.button("add", owner="top", text="Add", on_click=OnAdd, border=6)
+G.button("toggle", owner="top", text="Toggle done",
+         on_click=OnToggle, border=6)
+G.listctrl("tasks", owner="win", columns=["Task"],
+           sortable=false, proportion=1, expand=true)
+Render()
+G.run()</pre>
+<h4>listctrl essentials</h4>
+<pre class="code">G.listctrl("lv", owner="win", columns=["Name", "Size"],
+           on_select=OnRow, sortable=true)
+G.listctrl_add("lv", ["readme.txt", "2 KB"])
+Idx = G.listctrl_selected("lv")        # selected row, -1 if none
+Val = G.listctrl_get("lv", Idx, 0)     # cell (row, column)
+G.listctrl_clear("lv")
+G.listctrl_autosize("lv", 0)           # fit a column to content</pre>
+<h4>Try it</h4>
+<p class="note">Add a Delete button and a "only show pending" checkbox
+that filters the list.</p>
+
+</div>
+<div class="lesson" id="files">
+<h2>Lesson 10 - Files &amp; Persistence</h2>
+<p class="sub">Open / save dialogs, read_text, write_text - a notes app</p>
+
+<pre class="code">import yabgui AS G
+
+State = {"path": ""}
+
+FUNCTION FileName()
+    IF State["path"] == "" THEN
+        RETURN "untitled"
+    END IF
+    RETURN State["path"].replace("\\", "/").split("/")[-1]
+END FUNCTION
+
+SUB LoadInto(P)
+    Text = G.read_text(P)          # NULL on any error
+    IF Text == NULL THEN
+        G.alert("Could not read " + P, "Open", "error")
+        RETURN
+    END IF
+    State["path"] = P
+    G.widget_set_value("notes", Text)
+    G.window_set("win", "title", FileName() + " - Notes")
+END SUB
+
+SUB OnOpen(E)
+    P = G.file_open_dialog("Open notes",
+                           "Text files (*.txt)|*.txt", "", "", "win")
+    IF P != NULL THEN
+        LoadInto(P)
+    END IF
+END SUB
+
+SUB OnSave(E)
+    IF State["path"] == "" THEN
+        P = G.file_save_dialog("Save notes",
+                               "Text files (*.txt)|*.txt",
+                               "notes.txt", "", "win")
+        IF P == NULL THEN
+            RETURN
+        END IF
+        State["path"] = P
+    END IF
+    IF G.write_text(State["path"], G.widget_get_value("notes")) THEN
+        G.window_set("win", "title", FileName() + " - Notes")
+        G.statusbar_set("win", "Saved " + State["path"], 0)
+    ELSE
+        G.alert("Could not write the file.", "Save", "error")
+    END IF
+END SUB
+
+G.window_open(name="win", title="Notes", size=(520, 420))
+G.panel("top", owner="win", orientation="horizontal")
+G.button("open", owner="top", text="Open", on_click=OnOpen, border=6)
+G.button("save", owner="top", text="Save", on_click=OnSave, border=6)
+G.textedit("notes", owner="win", multiline=true, proportion=1,
+           expand=true, border=6)
+G.statusbar("win", 1, [-1], "Ready")
+G.run()</pre>
+<h4>Concepts</h4>
+<ul>
+<li><code>file_open_dialog</code> / <code>file_save_dialog</code> return
+the chosen path, or NULL when cancelled - always check.</li>
+<li><code>read_text</code> / <code>write_text</code> replace the whole
+open/read/close TRY dance.</li>
+<li>The window title doubles as the document indicator.</li>
+</ul>
+<h4>Try it</h4>
+<p class="note">Add a Save As button that always asks for a path, and an
+unsaved-changes prompt (track <code>State["dirty"]</code> via
+<code>on_change</code>).</p>
+
+</div>
+<div class="lesson" id="layout">
+<h2>Lesson 11 - Layouts That Resize</h2>
+<p class="sub">panels, splitters, static boxes, grids</p>
+
+<p>Widgets are placed with <b>sizers</b>, not pixel positions. The
+widgets then reflow when the window resizes.</p>
+<pre class="code"># vertical panel = a column (default), horizontal = a row
+G.panel("top", owner="win", orientation="horizontal")
+G.panel("side", owner="win", orientation="vertical")</pre>
+<h4>proportion / expand / border</h4>
+<pre class="code"># proportion=1 in a row: this widget absorbs all extra width
+G.textedit("name", owner="row", proportion=1, expand=true)
+# border = padding in pixels, align = "center_v", "center_h", ...
+G.button("ok", owner="row", text="OK", border=8, align="center_v")</pre>
+<h4>Splitter - two panes with a draggable divide</h4>
+<pre class="code">G.splitter("sp", "win", orientation="horizontal",
+           proportion=1, expand=true)
+G.splitter_add("left", "sp", orientation="vertical")
+G.splitter_add("right", "sp", orientation="vertical")
+G.splitter_split("sp", 300, mode="vertical")   # initial sash position
+G.splitter_ratio("sp", 0.4)    # keep left pane at 40 percent on resize
+G.splitter_unsplit("sp", "first")  # hide left pane (show editor only)
+G.splitter_split("sp", 300, mode="vertical")   # bring it back</pre>
+<h4>Group boxes and grids</h4>
+<pre class="code">G.static_box("sb", owner="win", label="Login",
+             expand=true, border=8)
+G.panel("form", owner="sb", orientation="vertical", expand=true,
+        border=6)
+G.flex_grid("grid", owner="form", cols=2, growable=[1],
+            expand=true, border=4)
+G.text("l1", owner="grid", text="User:")
+G.textedit("u", owner="grid", expand=true)
+G.text("l2", owner="grid", text="Password:")
+G.textedit("p", owner="grid", expand=true, password=true)</pre>
+<p class="note"><code>growable=[1]</code> means column 1 (the edit
+boxes) absorbs the extra width - the labels stay compact.</p>
+<h4>Try it</h4>
+<p class="note">Rebuild lesson 10's notes app with a toolbar row, the
+editor in a splitter, and a sidebar panel listing recent files.</p>
+
+</div>
+<div class="lesson" id="chrome">
+<h2>Lesson 12 - Menus, Toolbars &amp; Shortcuts</h2>
+<p class="sub">The app chrome of a professional-looking program</p>
+
+<pre class="code">G.menu("mFile", "win", "&File")        # &amp; = keyboard underline
+G.menu_item("miNew", "mFile", "&amp;New\tCtrl+N", OnNew)
+G.menu_item("miOpen", "mFile", "&amp;Open...\tCtrl+O", OnOpen)
+G.menu_item("miSep", "mFile", "-", NULL, kind="separator")
+G.menu_item("miExit", "mFile", "E&amp;xit", OnExit)
+
+# checkable items keep their state for you:
+G.menu_item("miWrap", "mView", "&amp;Word Wrap", OnWrap,
+            kind="check", checked=true)
+IF G.menu_checked("miWrap") THEN
+    PRINT("wrap is on")
+END IF
+G.menu_check("miWrap", "mView", false)   # set it programmatically
+
+# submenus
+G.submenu("mRecent", "mFile", "&amp;Recent Files")
+
+# keyboard shortcuts beyond the menu labels
+G.shortcut("win", "F5", OnRun)
+G.shortcut("win", "Ctrl+G", OnGoto)</pre>
+<h4>Toolbars</h4>
+<pre class="code">G.toolbar("tb", "win", style="horz_text")   # text labels, not icons
+G.toolbar_button("tbNew", "tb", "New", NULL, OnNew,
+                 "New file (Ctrl+N)", "button", "new")
+G.toolbar_button("tbSep", "tb", "", NULL, NULL, "", "separator")
+G.toolbar_button("tbFind", "tb", "Find", NULL, OnFind,
+                 "Find / Replace", "button", "find")</pre>
+<h4>Status bars</h4>
+<pre class="code">G.statusbar("win", 2, [-1, 160], "Ready")  # 2 fields
+G.statusbar_set("win", "Saved", 0)         # first field
+G.statusbar_set("win", "Ln 12, Col 8", 1)  # second field</pre>
+<h4>Try it</h4>
+<p class="note">Give the notes app from lesson 10 a File menu, a toolbar
+with New/Open/Save, and Ctrl+N / Ctrl+S shortcuts.</p>
+
+</div>
+<div class="lesson" id="editor">
+<h2>Lesson 13 - The Code Editor Widget</h2>
+<p class="sub">Scintilla editors: syntax colours, line numbers, caret tracking</p>
+
+<pre class="code"># language can be: pylua, python, text, html, json, sql, c, javascript...
+G.editor("code", owner="win", value="PRINT(\"hello\")\n",
+         language="pylua", theme="dark",
+         line_numbers=true, fold=false,
+         on_change=OnChanged)</pre>
+<h4>Caret position - a live Ln/Col status bar</h4>
+<pre class="code">SUB OnCaret(E)
+    Line = G.editor_get_currline("code")   # 1-based
+    Col = G.editor_get_currcol("code")     # 1-based
+    G.statusbar_set("win", "Ln ${Line}, Col ${Col}", 1)
+END SUB
+G.editor_on_caret("code", OnCaret)   # fires on caret/selection moves</pre>
+<h4>Editor toolbox</h4>
+<pre class="code">G.editor_get_text("code")
+G.editor_set_text("code", "replaced")
+G.editor_insert("code", "typed at caret")
+G.editor_goto_line("code", 42)
+G.editor_line_from_pos("code", Pos)
+G.editor_get_sel("code")          # (start, end) offsets
+G.editor_get_sel_text("code")     # the selected string
+G.editor_get_line("code", 5)      # text of one line
+G.editor_undo("code")   G.editor_redo("code")
+G.editor_cut("code")    G.editor_copy("code")   G.editor_paste("code")
+G.editor_select_all("code")
+G.editor_set_wrap("code", "word")     # or "none"
+G.editor_set_font("code", "Consolas", 12)
+G.editor_set_scheme("code", {"background": "#1e1e1e",
+                             "foreground": "#d4d4d4",
+                             "keyword": "#569cd6",
+                             "string": "#ce9178"})
+
+# built-in find/replace dialog - one call:
+G.find_replace_dialog("code", "Find / Replace")</pre>
+<h4>Try it</h4>
+<p class="note">Combine lessons 10-13: a one-tab code editor with
+menus, a toolbar, caret position in the status bar, and Ctrl+S that
+saves the file.</p>
+
+</div>
+<div class="lesson" id="tabs">
+<h2>Lesson 14 - Tabs: a Mini Multi-File Editor</h2>
+<p class="sub">tabview + per-tab state - the heart of notepadpro</p>
+
+<pre class="code">import yabgui AS G
+
+State = {"next": 1, "order": [], "tabs": {}}
+
+FUNCTION NewTab(Text, Title)
+    Id = State["next"]
+    State["next"] = Id + 1
+    Tab = "tab_" + STRING(Id)
+    Ed = "ed_" + STRING(Id)
+    G.tabview_add(Tab, "tabs", text=Title)
+    State["tabs"][Tab] = {"ed": Ed, "path": "", "dirty": false,
+                          "label": Title}
+    G.editor(Ed, owner=Tab, value=Text, language="pylua",
+             on_change=MarkDirty)
+    State["order"].append(Tab)
+    G.tabview_select("tabs", len(State["order"]) - 1)
+    RETURN Tab
+END FUNCTION
+
+SUB MarkDirty(E)
+    Idx = G.tabview_current("tabs")
+    IF Idx &lt; 0 THEN
+        RETURN
+    END IF
+    Tab = State["order"][Idx]
+    IF NOT State["tabs"][Tab]["dirty"] THEN
+        State["tabs"][Tab]["dirty"] = true
+        G.tabview_set_text("tabs", Idx,
+                           State["tabs"][Tab]["label"] + " *")
+    END IF
+END SUB
+
+G.window_open(name="win", title="Mini Editor", size=(700, 500))
+G.tabview("tabs", owner="win", style="top", proportion=1, expand=true)
+NewTab("# start typing...\n", "untitled 1")
+NewTab("", "untitled 2")
+G.run()</pre>
+<h4>Concepts</h4>
+<ul>
+<li>Each tab owns a panel; the editor lives inside it
+(<code>owner=Tab</code>).</li>
+<li>Widget names are built per tab ("ed_1", "ed_2"...) - the State dict
+maps tab name to everything you need to know about it.</li>
+<li><code>G.tabview_current()</code>, <code>G.tabview_select()</code>,
+<code>G.tabview_set_text()</code> drive the notebook.</li>
+</ul>
+<h4>Try it</h4>
+<p class="note">Add a Close Tab handler (check the dirty flag first,
+then <code>G.tabview_remove</code> + remove from State) and a File New
+menu item that calls NewTab.</p>
+
+</div>
+<div class="lesson" id="data">
+<h2>Lesson 15 - Databases: sqlite3</h2>
+<p class="sub">Real storage with parameterized queries - the contacts pattern</p>
+
+<pre class="code">import sqlite3 AS SQLITE
+
+State = {"conn": NULL}
+
+FUNCTION db()
+    IF State["conn"] == NULL THEN
+        State["conn"] = SQLITE.connect("appdata.db")
+        State["conn"].cursor().execute(
+            "CREATE TABLE IF NOT EXISTS people "
+            "(id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            + "name TEXT, phone TEXT)")
+        State["conn"].commit()
+    END IF
+    RETURN State["conn"]
+END FUNCTION
+
+# ALWAYS use ? placeholders - never build SQL with +
+FUNCTION FindAll(Part)
+    cur = db().cursor()
+    cur.execute("SELECT id, name, phone FROM people "
+                + "WHERE name LIKE ? ORDER BY name",
+                ["%" + Part + "%"])
+    RETURN cur.fetchall()
+END FUNCTION
+
+SUB AddPerson(Name, Phone)
+    db().cursor().execute(
+        "INSERT INTO people (name, phone) VALUES (?, ?)",
+        [Name, Phone])
+    db().commit()
+END SUB
+
+AddPerson("O'Brien", "555-0101")     # apostrophes just work
+FOR r IN FindAll("O") DO
+    PRINT(r[1] + " - " + r[2])
+END FOR</pre>
+<p class="note">Parameterized queries replace any escape helper - they
+make apostrophes, quotes and injection attempts harmless.</p>
+<h4>Try it</h4>
+<p class="note">Add update and delete SUBs, then wire the list into a
+listctrl like lesson 9 (select a row to load the record into a form).</p>
+
+</div>
+<div class="lesson" id="timers">
+<h2>Lesson 16 - Timers &amp; Background Work</h2>
+<p class="sub">after, every, run_worker - keeping the GUI responsive</p>
+
+<pre class="code"># run something once, later (milliseconds, main thread)
+G.after(500, OnTimeout)
+
+# run something repeatedly until stopped
+Timer = G.every(1000, OnTick)
+G.stop_timer(Timer)
+
+# a live clock in the status bar
+SUB OnTick(E)
+    G.statusbar_set("win", TIME.strftime("%H:%M:%S"), 1)
+END SUB
+Clock = G.every(1000, OnTick)</pre>
+<h4>Background work - never block the GUI thread</h4>
+<pre class="code"># the worker runs in a thread; progress and on_done are
+# dispatched safely back to the UI thread
+FUNCTION SlowJob(progress)
+    FOR I = 1, 5 DO
+        TIME.sleep(0.4)          # pretend to work
+        progress(I * 20)         # 20, 40, 60, 80, 100
+    END FOR
+    RETURN "finished!"
+END FUNCTION
+
+SUB OnDone(Result)
+    G.statusbar_set("win", STRING(Result), 0)
+END SUB
+
+G.gauge("bar", owner="win", range=100)
+G.run_worker(SlowJob, on_done=OnDone)</pre>
+<h4>Try it</h4>
+<p class="note">Add a "backup" button to the notes app that copies the
+file in a worker while a gauge fills, then notifies with
+<code>G.toast(...)</code>.</p>
+
+</div>
+<div class="lesson" id="big">
+<h2>Lesson 17 - Anatomy of a Complex App</h2>
+<p class="sub">How notepadpro is structured - the blueprint for your own apps</p>
+
+<p>Every large pylua+yabgui app follows the same shape:</p>
+<pre># 1. IMPORTS
+import yabgui AS G
+import sqlite3 AS SQLITE      # ...only what you need
+
+# 2. STATE - one dict, everything mutable lives here
+State = {"tabs": {}, "order": [], "recent": [],
+         "wrap": false, "selected": NULL}
+
+# 3. PURE HELPERS - no UI, easy to test
+FUNCTION FileName(P) ... END FUNCTION
+
+# 4. SMALL SUBS - one action each, calling helpers
+SUB SaveTab(N) ... END SUB
+SUB OpenPath(P) ... END SUB
+
+# 5. UI CONSTRUCTION - window, menus, toolbar, widgets
+G.window_open(name="win", ...)
+G.menu("mFile", "win", "&amp;File") ...
+
+# 6. WIRE-UP + FIRST RENDER
+LoadRecent()
+DoNewTab("", "", "")
+G.run()</pre>
+<h4>Growth patterns</h4>
+<ul>
+<li><b>Parallel lists</b>: list rows and <code>State["ids"]</code> stay
+in sync (lesson 9).</li>
+<li><b>Per-tab dicts</b>: every tab owns its state entry
+(lesson 14).</li>
+<li><b>Render subs</b>: handlers mutate state, then one SUB repaints
+(lesson 7).</li>
+<li><b>Factory closures</b>: menus built in loops bind one value per
+item (lesson 4).</li>
+<li><b>Typed CATCH</b>: every TRY uses
+<code>CATCH Exception AS Err</code> and shows the message with
+<code>G.alert(...)</code>.</li>
+</ul>
+<h4>The notepadpro feature checklist</h4>
+<p>A full editor needs: multi-tab editing (lesson 14), file open/save
+with dirty prompts (lesson 10), recent files (a list + a submenu,
+refreshed with <code>menu_item_text</code>), find/replace (one call,
+lesson 13), function navigator (a listbox in a splitter pane,
+re-scanned from <code>G.editor_get_line</code> calls), Run buttons
+(<code>SP.Popen</code> with <code>cwd=</code> the file's folder),
+toolbar + menus + shortcuts (lesson 12).</p>
+<h4>Try it</h4>
+<p class="note">The capstone: build your own notepadpro from these
+pieces. Start with lessons 10+14 merged, add one feature per sitting,
+and keep the State dict tidy.</p>
+
+</div>
+<div class="lesson" id="pitfalls">
+<h2>Lesson 18 - Pitfalls &amp; Idioms Cheat-Sheet</h2>
+<p class="sub">Every gotcha in one place</p>
+
+<h4>Language pitfalls</h4>
+<pre># 1. CATCH must be typed to bind the variable
+TRY
+    ...
+CATCH Exception AS Err      # NOT "CATCH Err"
+    PRINT(Err)
+END TRY
+
+# 2. Adjacent strings do not concatenate - use +
+s = "a " + "b"              # NOT "a " "b"
+
+# 3. + never mixes strings and numbers
+PRINT("n = " + STRING(5))   # or PRINT("n = ${5}")
+
+# 4. Comments: # is always safe
+# (REM works in current builds, but # can never break)
+
+# 5. ELSE IF is two words; every IF has its own END IF
+
+# 6. FOR ... IN needs DO ... END FOR; numeric FOR counts inclusively
+
+# 7. LAMBDA in a loop captures the variable - use a factory SUB
+
+# 8. SUBs cannot rebind module globals - mutate a State dict</pre>
+<h4>GUI idioms</h4>
+<pre># file dialogs: NULL (or empty) means cancelled - check both
+P = G.file_save_dialog("Save", "Text files (*.txt)|*.txt", "", "", "win")
+IF P != NULL AND P != "" THEN
+    ...
+
+# every G.* name must exist: widgets by name=, containers by owner=
+G.panel("body", owner="win")       # registers "body"
+G.text("msg", owner="body")        # looks up "body"
+
+# errors in handlers: show them, do not crash
+TRY
+    RiskyThing()
+CATCH Exception AS Err
+    G.alert("Failed: ${Err}", "Error", "error")
+END TRY</pre>
+<h4> Handy reads</h4>
+<p>Open Help &gt; Help Manual (F1) in notepadpro for the full API
+reference - every function with its parameters and an example.</p>
+
+</div>
+</main>
+</div>
+<script>
+function filter(q) {
+  q = q.toLowerCase();
+  document.querySelectorAll('nav .group').forEach(function (g) {
+    var any = false;
+    g.querySelectorAll('li').forEach(function (li) {
+      var hit = !q || li.textContent.toLowerCase().indexOf(q) >= 0;
+      li.style.display = hit ? '' : 'none';
+      if (hit) any = true;
+    });
+    g.style.display = any ? '' : 'none';
+  });
+}
+document.querySelectorAll('.gtitle').forEach(function (t) {
+  t.addEventListener('click', function () {
+    var ul = t.nextElementSibling;
+    ul.style.display = ul.style.display === 'none' ? '' : 'none';
+  });
+});
+</script>
+</body>
+</html>
