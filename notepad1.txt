@@ -542,52 +542,30 @@ SUB ToggleWrap(E)
     G.menu_check("miWrap", "mView", State["wrap"])
 END SUB
 
-SUB ApplyFontPick(E)
-    F = G.fontpicker_value("fpick")
-    IF F == NULL THEN
+SUB DoChangeFont(E)
+    R = G.font_dialog(State["font_face"], State["font_size"], "win")
+    IF R == NULL THEN
         RETURN
     END IF
-    State["font_face"] = F.GetFaceName()
-    State["font_size"] = int(F.GetPointSize())
+    State["font_face"] = R[0]
+    State["font_size"] = int(R[1])
     ApplyPrefsAll()
-    G.window_hide("prefwin")
-END SUB
-
-SUB DoChangeFont(E)
-    IF G._engine.widgets.get("prefwin") == NULL THEN
-        G.window_open(name="prefwin", title="Choose Font", size=(420, 140))
-        G.fontpicker("fpick", owner="prefwin", value={"face": State["font_face"],
-                                                      "size": State["font_size"]})
-        G.button("fpok", owner="prefwin", text="Apply", on_click=ApplyFontPick)
-    END IF
-    G.window_show("prefwin")
-    G.window_raise("prefwin")
-END SUB
-
-SUB ApplyFgPick(E)
-    State["fg"] = G.colorpicker_value("cpick_fg")
-    ApplyPrefsAll()
-    G.window_hide("colwin")
-END SUB
-
-SUB ApplyBgPick(E)
-    State["bg"] = G.colorpicker_value("cpick_bg")
-    ApplyPrefsAll()
-    G.window_hide("colwin")
 END SUB
 
 SUB DoChangeFg(E)
-    IF G._engine.widgets.get("colwin") == NULL THEN
-        G.window_open(name="colwin", title="Colours", size=(420, 160))
-        G.colorpicker("cpick_fg", owner="colwin", value=State["fg"])
-        G.button("cfgok", owner="colwin", text="Apply Text Colour",
-                 on_click=ApplyFgPick)
-        G.colorpicker("cpick_bg", owner="colwin", value=State["bg"])
-        G.button("cbgok", owner="colwin", text="Apply Background Colour",
-                 on_click=ApplyBgPick)
+    C = G.colour_dialog(State["fg"], "win")
+    IF C != NULL THEN
+        State["fg"] = C
+        ApplyPrefsAll()
     END IF
-    G.window_show("colwin")
-    G.window_raise("colwin")
+END SUB
+
+SUB DoChangeBg(E)
+    C = G.colour_dialog(State["bg"], "win")
+    IF C != NULL THEN
+        State["bg"] = C
+        ApplyPrefsAll()
+    END IF
 END SUB
 
 # ----------------------------------------------------------------------------
@@ -640,7 +618,8 @@ G.menu_item("miWrap", "mFormat", "&Word Wrap", ToggleWrap,
             kind="check", checked=false)
 G.menu_item("miSepFo", "mFormat", "-", NULL, kind="separator")
 G.menu_item("miFont", "mFormat", "&Font...", DoChangeFont)
-G.menu_item("miColors", "mFormat", "&Colours...", DoChangeFg)
+G.menu_item("miFg", "mFormat", "&Text Colour...", DoChangeFg)
+G.menu_item("miBg", "mFormat", "&Background Colour...", DoChangeBg)
 
 G.menu("mHelp", "win", "&Help")
 G.menu_item("miAbout", "mHelp", "&About", AboutApp)
