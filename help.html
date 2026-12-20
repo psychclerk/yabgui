@@ -362,7 +362,7 @@ p.note { color: var(--note); font-style: italic; }
 <li><a href="#rich-text-code-editorfn-editor_set_pos">editor_set_pos</a></li>
 <li><a href="#rich-text-code-editorfn-editor_scroll_to">editor_scroll_to</a></li>
 <li><a href="#rich-text-code-editorfn-editor_insert">editor_insert</a></li>
-<li><a href="#rich-text-code-editorfn-editor_line_from_pos">editor_line_from_pos</a></li>
+<li><a href="#rich-text-code-editorfn-editor_line_from_pos">editor_line_from_pos</a></li><li><a href="#rich-text-code-editorfn-editor_get_currline">editor_get_currline</a></li><li><a href="#rich-text-code-editorfn-editor_get_currcol">editor_get_currcol</a></li>
 <li><a href="#rich-text-code-editorfn-editor_can_undo">editor_can_undo</a></li>
 <li><a href="#rich-text-code-editorfn-editor_can_redo">editor_can_redo</a></li>
 <li><a href="#rich-text-code-editorfn-editor_undo">editor_undo</a></li>
@@ -3603,6 +3603,26 @@ V = G.sheet_get(S, &quot;B2&quot;)</pre>
 <pre class="code">G.editor_get_pos(name)</pre>
 </div>
 
+<div class="entry" id="rich-text-code-editorfn-editor_get_currline">
+<h3>editor_get_currline</h3>
+<p class="doc">1-based line number of the caret.  0 on failure.</p>
+<h4>Syntax</h4>
+<pre class="syntax">G.editor_get_currline(name)</pre>
+<h4>Parameters</h4>
+<p>No parameters.</p>
+<h4>Example</h4>
+<pre class="code">PRINT(&quot;Ln ${G.editor_get_currline(&#x27;pad&#x27;)}&quot;)</pre>
+</div>
+<div class="entry" id="rich-text-code-editorfn-editor_get_currcol">
+<h3>editor_get_currcol</h3>
+<p class="doc">1-based column of the caret within its line.  0 on failure.</p>
+<h4>Syntax</h4>
+<pre class="syntax">G.editor_get_currcol(name)</pre>
+<h4>Parameters</h4>
+<p>No parameters.</p>
+<h4>Example</h4>
+<pre class="code">PRINT(&quot;Col ${G.editor_get_currcol(&#x27;pad&#x27;)}&quot;)</pre>
+</div>
 <div class="entry" id="rich-text-code-editorfn-editor_set_pos">
 <h3>editor_set_pos</h3>
 <p class="doc">Place the caret at `pos` (no selection) and optionally scroll to it.</p>
