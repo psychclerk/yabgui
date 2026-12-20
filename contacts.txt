@@ -136,8 +136,9 @@ SUB SaveContact(E)
                     [Name, Phone, Email, Address, Notes])
             G.statusbar_set("win", "Added " + Name, 0)
         ELSE
-            run_sql("UPDATE contacts SET name = ?, phone = ? "
-                    + "email = ?, address = ?, notes = ? WHERE id = ?",
+            run_sql(
+                "UPDATE contacts SET name = ?, phone = ?, " +
+                "email = ?, address = ?, notes = ? WHERE id = ?",
                     [Name, Phone, Email, Address, Notes,
                      State["selected"]])
             G.statusbar_set("win", "Saved " + Name, 0)
@@ -209,16 +210,16 @@ G.static_box(name="sbox", owner="formpane", label="Contact Details",
 G.panel(name="form", owner="sbox", orientation="vertical", expand=true,
         border=6)
 
-G.grid_layout(name="fields", owner="form", cols=2, expand=true,
-              border=4)
+G.flex_grid(name="fields", owner="form", cols=2,
+                    growable=[1], expand=true, border=4)
 G.text(name="lbl_name", owner="fields", text="Name:")
-G.textedit(name="f_name", owner="fields", placeholder="Full name")
+G.textedit(name="f_name", expand=true, owner="fields", placeholder="Full name")
 G.text(name="lbl_phone", owner="fields", text="Phone:")
-G.textedit(name="f_phone", owner="fields", placeholder="555-123-4567")
+G.textedit(name="f_phone", expand=true, owner="fields", placeholder="555-123-4567")
 G.text(name="lbl_email", owner="fields", text="Email:")
-G.textedit(name="f_email", owner="fields", placeholder="name@example.com")
+G.textedit(name="f_email", expand=true, owner="fields", placeholder="name@example.com")
 G.text(name="lbl_address", owner="fields", text="Address:")
-G.textedit(name="f_address", owner="fields", placeholder="Street, city")
+G.textedit(name="f_address", expand=true, owner="fields", placeholder="Street, city")
 
 G.text(name="lbl_notes", owner="form", text="Notes:", border=6)
 G.textedit(name="f_notes", owner="form", multiline=true, proportion=1,
