@@ -5041,38 +5041,14 @@ def editor(name: str, owner: str = "", value: str = "",
         except Exception:
             pass
         # -- keywords per language (Scintilla keyword set slots 0..4) ------
-        kw = {
-            "python": "and as assert async await break class continue def del elif "
-                      "else except finally for from global if import in is lambda "
-                      "None nonlocal not or pass raise return try while with yield "
-                      "True False self",
-            "basic": "AND AS CALL CASE CONST DIM DO EACH ELSE ELSEIF END EXIT FOR "
-                     "FUNCTION GOSUB GOTO IF IMPORT IN LOOP NEXT NOT OR PRINT REM "
-                     "RETURN STEP SUB THEN TO UNTIL WEND WHILE XOR MOD INTEGER "
-                     "STRING DOUBLE BOOLEAN",
-            "c": "auto break case char const continue default do double else enum "
-                 "extern float for goto if inline int long register return short "
-                 "signed sizeof static struct switch typedef union unsigned void "
-                 "volatile while",
-            "cpp": "auto break case char class const continue default delete do "
-                   "double else enum explicit extern float for friend goto if inline "
-                   "int long namespace new operator private protected public "
-                   "register return short signed sizeof static struct switch "
-                   "template this throw try typedef typename union unsigned virtual "
-                   "void volatile while",
-            "javascript": "break case catch class const continue debugger default "
-                          "delete do else export extends finally for function if import "
-                          "in instanceof let new of return super switch this throw try "
-                          "typeof var void while with yield true false null undefined",
-        }
         try:
             if lang == "pylua":
-                w.SetKeyWords(0, kw.get("basic", "") + " TRUE FALSE NULL "
+                w.SetKeyWords(0, _EDITOR_KW.get("basic", "") + " TRUE FALSE NULL "
                               + _pylua_api_words())
             elif lang in ("text", "plain", "none"):
                 w.SetKeyWords(0, "")
             else:
-                w.SetKeyWords(0, kw.get(lang, kw["python"]))
+                w.SetKeyWords(0, _EDITOR_KW.get(lang, _EDITOR_KW["python"]))
         except Exception:
             pass
         # -- font for the default style (others inherit it via StyleClearAll) -
@@ -5910,9 +5886,18 @@ _EDITOR_KW = {
     "python": "and as assert async await break class continue def del elif else "
               "except finally for from global if import in is lambda None nonlocal "
               "not or pass raise return try while with yield True False self",
-    "basic": "AND AS CALL CASE CONST DIM DO EACH ELSE ELSEIF END EXIT FOR FUNCTION "
-             "GOSUB GOTO IF IMPORT IN LOOP NEXT NOT OR PRINT REM RETURN STEP SUB "
-             "THEN TO UNTIL WEND WHILE XOR MOD INTEGER STRING DOUBLE BOOLEAN",
+    "basic": "AND AS ASSERT ASYNC AWAIT BREAK CATCH CASE CLASS CONTINUE DEF "
+             "DEFAULT DO ELSE ELSEIF END EXIT EXTENDS FINALLY FOR FROM "
+             "FUNCTION GLOBAL IF IMPORT IN IS LAMBDA NOTHING NOT NULL OR "
+             "PASS RAISE RETURN SELECT STEP SUB SUPER SWITCH THEN THROW TO "
+             "TRUE FALSE TRY WHILE WITH YIELD "
+             "and as assert async await break catch case class continue def "
+             "default do else elseif end exit extends finally for from "
+             "function global if import in is lambda nothing not null or "
+             "pass raise return select step sub super switch then throw to "
+             "true false try while with yield "
+             "ENDIF ENDWHILE ENDFOR ENDSUB ENDFUNCTION ENDSELECT ENDTRY "
+             "ENDCLASS ENDWITH ENDSWITCH",
     "c": "auto break case char const continue default do double else enum extern "
          "float for goto if inline int long register return short signed sizeof "
          "static struct switch typedef union unsigned void volatile while",
