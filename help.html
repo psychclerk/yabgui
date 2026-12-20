@@ -2,7 +2,6 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>pylua BASIC + yabgui Help</title>
 <style>
 :root {
@@ -14,12 +13,11 @@ body {
   margin: 0; background: var(--bg); color: var(--text);
   font: 14px/1.55 "Segoe UI", Arial, sans-serif;
 }
-#wrap { width: 100%; border-collapse: collapse; }
-#navcell {
-  width: 260px; background: var(--panel); vertical-align: top;
-  border-right: 2px solid #5555ff;
+#wrap { display: flex; min-height: 100vh; }
+nav {
+  width: 260px; background: var(--panel); padding: 12px;
+  position: sticky; top: 0; height: 100vh; overflow-y: auto; flex-shrink: 0;
 }
-nav { padding: 12px; }
 #search {
   width: 100%; padding: 6px; margin-bottom: 10px; border: 1px solid #55f;
   background: var(--codebg); color: var(--text); font: 13px Consolas, monospace;
@@ -31,8 +29,7 @@ nav { padding: 12px; }
 nav ul { list-style: none; margin: 2px 0 8px; padding-left: 12px; }
 nav li a { color: var(--link); text-decoration: none; font-size: 12.5px; }
 nav li a:hover { text-decoration: underline; }
-main { padding: 20px 32px; }
-#maincell { vertical-align: top; }
+main { flex: 1; padding: 20px 32px; max-width: 980px; }
 h1 {
   color: var(--head); font-size: 24px; border-bottom: 3px double #ffff55;
   padding-bottom: 6px;
@@ -60,22 +57,6 @@ code {
   padding: 1px 4px; border-radius: 3px; color: #aaffaa;
 }
 table.params { border-collapse: collapse; margin: 4px 0; width: 100%; }
-#menubtn {
-  display: none; background: #3333aa; color: var(--head);
-  border: 1px solid var(--head); border-radius: 4px; padding: 6px 12px;
-  font: bold 14px "Segoe UI", Arial, sans-serif; cursor: pointer;
-  margin: 0 0 10px;
-}
-#menubtn:hover { background: #4444cc; }
-pre { max-width: 100%; }
-table.params th, table.params td { word-break: break-word; }
-@media (max-width: 720px) {
-  #menubtn { display: inline-block; }
-  main { padding: 12px 14px; }
-  h1 { font-size: 19px; }
-  h2 { font-size: 15px; }
-  body { font-size: 13px; }
-}
 table.params th, table.params td {
   border: 1px solid #5555ff; padding: 3px 8px; text-align: left;
   font-size: 13px;
@@ -84,11 +65,11 @@ table.params th { background: #3333aa; color: var(--head); }
 p.doc { color: #ccccff; margin-top: 2px; }
 p.note { color: var(--note); font-style: italic; }
 #top { color: var(--link); }
+@media (max-width: 800px) { nav { display: none; } }
 </style>
 </head>
 <body>
-<table id="wrap"><tr>
-<td id="navcell">
+<div id="wrap">
 <nav>
   <input id="search" placeholder="filter help..." oninput="filter(this.value)">
   <div><a href="#top" id="top">Back to top</a></div>
@@ -570,9 +551,7 @@ p.note { color: var(--note); font-style: italic; }
 <li><a href="#themes-state-settingsfn-settings_save">settings_save</a></li>
 </ul></div>
 </nav>
-</td><td id="maincell">
 <main>
-<button id="menubtn" onclick="toggleNav()">&#9776; Index</button>
 <h1 id="top">pylua BASIC + yabgui &mdash; Help Manual</h1>
 <p>Welcome! This manual covers the <b>pylua BASIC dialect</b> (the language)
 and the <b>yabgui API</b> (every <code>G.something(...)</code> function),
@@ -5668,19 +5647,8 @@ State = G.load_state(&quot;myapp&quot;)</pre>
 <pre class="code">G.settings_save(path=&#x27;settings.json&#x27;)</pre>
 </div>
 </main>
-</td></tr></table>
+</div>
 <script>
-var navUserSet = null;
-function navcell() { return document.getElementById('navcell'); }
-function navVisible() { return navcell().style.display !== 'none'; }
-function setNav(show) { navcell().style.display = show ? '' : 'none'; }
-function toggleNav() {
-  navUserSet = !navVisible();
-  setNav(navUserSet);
-}
-window.addEventListener('resize', function () {
-  if (window.innerWidth >= 720) { navUserSet = null; setNav(true); }
-});
 function filter(q) {
   q = q.toLowerCase();
   document.querySelectorAll('nav .group').forEach(function (g) {
