@@ -7887,56 +7887,38 @@ def ask_ok_cancel(message: str, title: str = "Confirm") -> int:
     return wx.MessageBox(message, title, wx.OK | wx.CANCEL | wx.ICON_QUESTION)
 
 
-def font_dialog(default_face: str = "", default_size: int = 12,
-                owner: Optional[str] = None) -> Optional[Tuple[str, int]]:
-    """Native font chooser. Returns (face, point_size), or None on cancel."""
-    fr = _get_frame_for(owner or "")
-    data = wx.FontData()
-    if default_face:
+def ask_color(title: str = "Choose Colour", initial: str = "#000000",
+              owner: Optional[str] = None) -> Optional[str]:
+    """Native colour chooser returning a hex string (or None on cancel)."""
+    col = color_dialog(title, initial, owner)
+    if col is None:
+        return None
+    try:
+        return col.GetAsString(wx.C2S_HTML_SYNTAX).lower()
+    except Exception:
+        return None
+
+
+def ask_font(face: str = "", size: int = 12,
+             owner: Optional[str] = None) -> Optional[Tuple[str, int]]:
+    """Native font chooser returning (face, point_size) (or None on cancel)."""
+    initial = None
+    if face:
         try:
-            data.SetInitialFont(wx.Font(int(default_size),
-                                        wx.FONTFAMILY_DEFAULT,
-                                        wx.FONTSTYLE_NORMAL,
-                                        wx.FONTWEIGHT_NORMAL,
-                                        faceName=default_face))
+            initial = wx.Font(int(size), wx.FONTFAMILY_DEFAULT,
+                              wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL,
+                              faceName=face)
         except Exception:
-            pass
-    dlg = wx.FontDialog(fr, data)
-    result = None
+            initial = None
+    f = font_dialog("Choose Font", owner, initial=initial)
+    if f is None:
+        return None
     try:
-        if dlg.ShowModal() == wx.ID_OK:
-            sel = dlg.GetFontData().GetChosenFont()
-            if sel is not None and sel.IsOk():
-                result = (sel.GetFaceName(), int(sel.GetPointSize()))
-    finally:
-        dlg.Destroy()
-    return result
-
-
-def colour_dialog(default: str = "#000000",
-                  owner: Optional[str] = None) -> Optional[str]:
-    """Native colour chooser. Returns a hex string, or None on cancel."""
-    fr = _get_frame_for(owner or "")
-    data = wx.ColourData()
-    try:
-        data.SetColour(_wx_colour(default))
+        if not f.IsOk():
+            return None
     except Exception:
         pass
-    dlg = wx.ColourDialog(fr, data)
-    result = None
-    try:
-        if dlg.ShowModal() == wx.ID_OK:
-            c = dlg.GetColourData().GetColour()
-            result = c.GetAsString(wx.C2S_HTML_SYNTAX).lower()
-    finally:
-        dlg.Destroy()
-    return result
-
-
-def color_dialog(default: str = "#000000",
-                 owner: Optional[str] = None) -> Optional[str]:
-    """Alias of colour_dialog for US spelling."""
-    return colour_dialog(default, owner)
+    return (f.GetFaceName(), int(f.GetPointSize()))
 
 
 def input_dialog(prompt: str, title: str = "Input", default_value: str = "",

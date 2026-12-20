@@ -543,7 +543,7 @@ SUB ToggleWrap(E)
 END SUB
 
 SUB DoChangeFont(E)
-    R = G.font_dialog(State["font_face"], State["font_size"], "win")
+    R = G.ask_font(State["font_face"], State["font_size"], "win")
     IF R == NULL THEN
         RETURN
     END IF
@@ -553,7 +553,7 @@ SUB DoChangeFont(E)
 END SUB
 
 SUB DoChangeFg(E)
-    C = G.colour_dialog(State["fg"], "win")
+    C = G.ask_color("Text Colour", State["fg"], "win")
     IF C != NULL THEN
         State["fg"] = C
         ApplyPrefsAll()
@@ -561,7 +561,7 @@ SUB DoChangeFg(E)
 END SUB
 
 SUB DoChangeBg(E)
-    C = G.colour_dialog(State["bg"], "win")
+    C = G.ask_color("Background Colour", State["bg"], "win")
     IF C != NULL THEN
         State["bg"] = C
         ApplyPrefsAll()
