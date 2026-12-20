@@ -1,0 +1,725 @@
+# ==============================================================================
+# Notepad 1 - Enterprise Multi-Tab Notepad (pylua BASIC dialect + yabgui API)
+# Tabs, recent files, find/replace, font and colour prefs, goto line
+# ==============================================================================
+import yabgui AS G
+import subprocess AS SP
+import sys AS SYS
+import os AS OS
+import datetime AS DT
+
+# ----------------------------------------------------------------------------
+# State
+# ----------------------------------------------------------------------------
+State = {"next": 1, "active": 0, "order": [], "tabs": {}, "wrap": false,
+         "recent": [], "font_face": "Courier New", "font_size": 12,
+         "fg": "#000000", "bg": "#ffffff", "file_shown": false}
+
+WILDCARD = "Text files (*.txt)|*.txt|All files (*.*)|*.*"
+RECENT_FILE = ".pylua_recent"
+MAX_RECENT = 10
+
+# ----------------------------------------------------------------------------
+# Tab bookkeeping
+# ----------------------------------------------------------------------------
+FUNCTION TabCount()
+    RETURN len(State["order"])
+END FUNCTION
+
+FUNCTION ActiveName()
+    IF TabCount() == 0 THEN
+        RETURN ""
+    END IF
+    RETURN State["order"][State["active"]]
+END FUNCTION
+
+FUNCTION CurrentEdName()
+    # the tab the user is actually looking at right now
+    Idx = G.tabview_current("tabs")
+    IF Idx < 0 OR Idx >= TabCount() THEN
+        RETURN ActiveName()
+    END IF
+    RETURN State["order"][Idx]
+END FUNCTION
+
+FUNCTION ActiveEd()
+    N = CurrentEdName()
+    IF N == "" THEN
+        RETURN ""
+    END IF
+    RETURN State["tabs"][N]["ed"]
+END FUNCTION
+
+FUNCTION TabByPath(P)
+    FOR I = 0, TabCount() - 1 DO
+        N = State["order"][I]
+        IF State["tabs"][N]["path"] != "" THEN
+            IF OS.path.abspath(State["tabs"][N]["path"]) == OS.path.abspath(P) THEN
+                RETURN N
+            END IF
+        END IF
+    END FOR
+    RETURN ""
+END FUNCTION
+
+FUNCTION BaseTitle(N)
+    P = State["tabs"][N]["path"]
+    IF P != "" THEN
+        RETURN OS.path.basename(P)
+    END IF
+    RETURN State["tabs"][N]["label"]
+END FUNCTION
+
+FUNCTION RefreshLabels()
+    FOR I = 0, TabCount() - 1 DO
+        N = State["order"][I]
+        T = BaseTitle(N)
+        IF State["tabs"][N]["dirty"] THEN
+            T = T + " *"
+        END IF
+        G.tabview_set_text("tabs", I, T)
+    END FOR
+    N = CurrentEdName()
+    IF N != "" THEN
+        T = BaseTitle(N)
+        IF State["tabs"][N]["dirty"] THEN
+            T = T + " *"
+        END IF
+        G.window_set("win", "title", T + " - Notepad 1")
+    END IF
+END FUNCTION
+
+# ----------------------------------------------------------------------------
+# Colour / font application
+# ----------------------------------------------------------------------------
+SUB ApplyPrefs(Ed)
+    G.editor_set_font(Ed, State["font_face"], State["font_size"])
+    G.editor_set_scheme(Ed, {"background": State["bg"],
+                             "foreground": State["fg"]})
+END SUB
+
+SUB ApplyPrefsAll()
+    FOR I = 0, TabCount() - 1 DO
+        ApplyPrefs(State["tabs"][State["order"][I]]["ed"])
+    END FOR
+END SUB
+
+# ----------------------------------------------------------------------------
+# Tab creation
+# ----------------------------------------------------------------------------
+FUNCTION DoNewTab(Text, Title, Path)
+    IF Title == "" THEN
+        Title = "Untitled " + string(State["next"])
+        State["next"] = State["next"] + 1
+    END IF
+    Idx = State["next"]
+    Tab = "tab_" + string(Idx)
+    Ed = "ed_" + string(Idx)
+    State["next"] = Idx + 1
+    G.tabview_add(Tab, "tabs", text=Title)
+    State["tabs"][Tab] = {"ed": Ed, "path": Path, "dirty": false,
+                          "label": Title, "clean": Text}
+    G.editor(Ed, owner=Tab, value=Text, language="text",
+             line_numbers=true, fold=false, on_change=MarkDirty)
+    Mode = "none"
+    IF State["wrap"] THEN
+        Mode = "word"
+    END IF
+    G.editor_set_wrap(Ed, Mode)
+    ApplyPrefs(Ed)
+    State["order"].append(Tab)
+    G.tabview_select("tabs", TabCount() - 1)
+    State["active"] = TabCount() - 1
+    UpdateStatus(NULL)
+    RETURN Tab
+END FUNCTION
+
+SUB MarkDirty(E)
+    N = CurrentEdName()
+    IF N == "" THEN
+        RETURN
+    END IF
+    IF NOT State["tabs"][N]["dirty"] THEN
+        State["tabs"][N]["dirty"] = true
+        RefreshLabels()
+    END IF
+    UpdateStatus(NULL)
+END SUB
+
+SUB OnTabChanged(E)
+    Idx = E.GetSelection()
+    IF Idx >= 0 AND Idx < TabCount() THEN
+        State["active"] = Idx
+        RefreshLabels()
+        UpdateStatus(NULL)
+    END IF
+END SUB
+
+# ----------------------------------------------------------------------------
+# Status updates
+# ----------------------------------------------------------------------------
+SUB UpdateStatus(E)
+    N = CurrentEdName()
+    IF N == "" THEN
+        G.statusbar_set("win", "No document", 0)
+        G.statusbar_set("win", "", 1)
+        RETURN
+    END IF
+    Status = BaseTitle(N)
+    IF State["tabs"][N]["dirty"] THEN
+        Status = Status + " (Modified)"
+    END IF
+    G.statusbar_set("win", Status, 0)
+    Ed = State["tabs"][N]["ed"]
+    Pos = G.editor_get_pos(Ed)
+    Line = G.editor_line_from_pos(Ed, Pos)
+    G.statusbar_set("win", "Ln ${Line}", 1)
+END SUB
+
+# ----------------------------------------------------------------------------
+# Save / open helpers
+# ----------------------------------------------------------------------------
+FUNCTION SaveTab(N)
+    Ed = State["tabs"][N]["ed"]
+    P = State["tabs"][N]["path"]
+    IF P == "" THEN
+        RETURN SaveTabAs(N)
+    END IF
+    TRY
+        F = open(P, "w", encoding="utf-8")
+        F.write(G.editor_get_text(Ed))
+        F.close()
+    CATCH Err
+        G.alert("Could not save\n" + P + "\n\n" + Err, "Save failed", "error")
+        RETURN false
+    END TRY
+    State["tabs"][N]["dirty"] = false
+    State["tabs"][N]["clean"] = G.editor_get_text(Ed)
+    RefreshLabels()
+    UpdateStatus(NULL)
+    RETURN true
+END FUNCTION
+
+FUNCTION SaveTabAs(N)
+    Ed = State["tabs"][N]["ed"]
+    P = G.file_save_dialog("Save file", WILDCARD, "untitled.txt", "", "win")
+    IF P == NULL THEN
+        RETURN false
+    END IF
+    State["tabs"][N]["path"] = P
+    AddRecent(P)
+    RETURN SaveTab(N)
+END FUNCTION
+
+FUNCTION SaveAll()
+    FOR I = 0, TabCount() - 1 DO
+        N = State["order"][I]
+        IF State["tabs"][N]["dirty"] THEN
+            SaveTab(N)
+        END IF
+    END FOR
+    RETURN true
+END FUNCTION
+
+FUNCTION OpenPath(P)
+    IF P == NULL OR P == "" THEN
+        RETURN false
+    END IF
+    Existing = TabByPath(P)
+    IF Existing != "" THEN
+        Idx = -1
+        FOR I = 0, TabCount() - 1 DO
+            IF State["order"][I] == Existing THEN
+                Idx = I
+            END IF
+        END FOR
+        G.tabview_select("tabs", Idx)
+        State["active"] = Idx
+        RefreshLabels()
+        UpdateStatus(NULL)
+        G.statusbar_set("win", "Already open: ${P}", 0)
+        RETURN true
+    END IF
+    TRY
+        F = open(P, "r", encoding="utf-8", errors="replace")
+        Text = F.read()
+        F.close()
+    CATCH Err
+        G.alert("Could not open\n" + P + "\n\n" + Err, "Open failed", "error")
+        RETURN false
+    END TRY
+    DoNewTab(Text, OS.path.basename(P), P)
+    AddRecent(P)
+    G.statusbar_set("win", "Opened ${P}", 0)
+    RETURN true
+END FUNCTION
+
+FUNCTION OpenIntoTab()
+    P = G.file_open_dialog("Open text file", WILDCARD, "", "win")
+    IF P == NULL THEN
+        RETURN false
+    END IF
+    RETURN OpenPath(P)
+END FUNCTION
+
+FUNCTION CheckSave(N)
+    IF N == "" THEN
+        RETURN true
+    END IF
+    IF NOT State["tabs"][N]["dirty"] THEN
+        RETURN true
+    END IF
+    Answer = G.yes_no_cancel("${BaseTitle(N)} has unsaved changes.\nSave before continuing?",
+                             "Notepad 1")
+    IF Answer == "cancel" THEN
+        RETURN false
+    END IF
+    IF Answer == "yes" THEN
+        RETURN SaveTab(N)
+    END IF
+    State["tabs"][N]["dirty"] = false
+    RETURN true
+END FUNCTION
+
+# ----------------------------------------------------------------------------
+# Recent files (persisted in .pylua_recent next to the program)
+# ----------------------------------------------------------------------------
+FUNCTION RecentStorePath()
+    RETURN OS.path.join(OS.path.dirname(OS.path.abspath(SYS.argv[0])),
+                        RECENT_FILE)
+END FUNCTION
+
+SUB LoadRecent()
+    State["recent"] = []
+    P = RecentStorePath()
+    IF NOT OS.path.exists(P) THEN
+        RETURN
+    END IF
+    TRY
+        F = open(P, "r", encoding="utf-8", errors="replace")
+        Text = F.read()
+        F.close()
+    CATCH Err
+        RETURN
+    END TRY
+    Lines = Text.split("\n")
+    FOR I = 0, len(Lines) - 1 DO
+        Q = Lines[I].strip()
+        IF Q != "" THEN
+            Seen = false
+            FOR J = 0, len(State["recent"]) - 1 DO
+                IF State["recent"][J] == Q THEN
+                    Seen = true
+                END IF
+            END FOR
+            IF NOT Seen THEN
+                State["recent"].append(Q)
+            END IF
+        END IF
+        IF len(State["recent"]) >= MAX_RECENT THEN
+            BREAK
+        END IF
+    END FOR
+END SUB
+
+SUB SaveRecent()
+    TRY
+        F = open(RecentStorePath(), "w", encoding="utf-8")
+        Text = ""
+        FOR I = 0, len(State["recent"]) - 1 DO
+            Text = Text + State["recent"][I] + "\n"
+        END FOR
+        F.write(Text)
+        F.close()
+    CATCH Err
+        # ignore write errors
+    END TRY
+END SUB
+
+FUNCTION AddRecent(P)
+    IF P == NULL OR P == "" THEN
+        RETURN false
+    END IF
+    Kept = []
+    FOR I = 0, len(State["recent"]) - 1 DO
+        IF State["recent"][I] != P THEN
+            Kept.append(State["recent"][I])
+        END IF
+    END FOR
+    Kept.insert(0, P)
+    WHILE len(Kept) > MAX_RECENT DO
+        Kept.pop()
+    END WHILE
+    State["recent"] = Kept
+    SaveRecent()
+    RefreshRecent()
+    RETURN true
+END FUNCTION
+
+SUB RefreshRecent()
+    FOR I = 0, 9 DO
+        L = "-"
+        IF I < len(State["recent"]) THEN
+            L = State["recent"][I]
+        END IF
+        G.menu_item_text("mri_" + string(I), "mRecent", L)
+        G.menu_enable("mri_" + string(I), "mRecent", I < len(State["recent"]))
+    END FOR
+END SUB
+
+FUNCTION OpenRecentAt(I)
+    IF I >= len(State["recent"]) THEN
+        RETURN false
+    END IF
+    P = State["recent"][I]
+    IF NOT OS.path.exists(P) THEN
+        G.statusbar_set("win", "File no longer exists: ${P}", 0)
+        RETURN false
+    END IF
+    RETURN OpenPath(P)
+END FUNCTION
+
+SUB OpenRecent0(E)
+    OpenRecentAt(0)
+END SUB
+
+SUB OpenRecent1(E)
+    OpenRecentAt(1)
+END SUB
+
+SUB OpenRecent2(E)
+    OpenRecentAt(2)
+END SUB
+
+SUB OpenRecent3(E)
+    OpenRecentAt(3)
+END SUB
+
+SUB OpenRecent4(E)
+    OpenRecentAt(4)
+END SUB
+
+SUB OpenRecent5(E)
+    OpenRecentAt(5)
+END SUB
+
+SUB OpenRecent6(E)
+    OpenRecentAt(6)
+END SUB
+
+SUB OpenRecent7(E)
+    OpenRecentAt(7)
+END SUB
+
+SUB OpenRecent8(E)
+    OpenRecentAt(8)
+END SUB
+
+SUB OpenRecent9(E)
+    OpenRecentAt(9)
+END SUB
+
+# ----------------------------------------------------------------------------
+# Menu handlers: file
+# ----------------------------------------------------------------------------
+SUB NewTab(E)
+    CheckSave(CurrentEdName())
+    DoNewTab("", "", "")
+END SUB
+
+SUB OpenTab(E)
+    OpenIntoTab()
+END SUB
+
+SUB SaveFile(E)
+    N = CurrentEdName()
+    IF N == "" THEN
+        RETURN
+    END IF
+    SaveTab(N)
+END SUB
+
+SUB SaveFileAs(E)
+    N = CurrentEdName()
+    IF N == "" THEN
+        RETURN
+    END IF
+    SaveTabAs(N)
+END SUB
+
+SUB SaveAllTabs(E)
+    SaveAll()
+END SUB
+
+SUB CloseTab(E)
+    N = CurrentEdName()
+    IF N == "" THEN
+        RETURN
+    END IF
+    IF NOT CheckSave(N) THEN
+        RETURN
+    END IF
+    Idx = -1
+    FOR I = 0, TabCount() - 1 DO
+        IF State["order"][I] == N THEN
+            Idx = I
+        END IF
+    END FOR
+    State["tabs"].pop(N)
+    State["order"].pop(Idx)
+    G.tabview_remove("tabs", Idx)
+    IF TabCount() == 0 THEN
+        DoNewTab("", "", "")
+    ELSE
+        IF Idx >= TabCount() THEN
+            Idx = TabCount() - 1
+        END IF
+        State["active"] = Idx
+        G.tabview_select("tabs", Idx)
+        RefreshLabels()
+        UpdateStatus(NULL)
+    END IF
+END SUB
+
+SUB ExitApp(E)
+    FOR I = 0, TabCount() - 1 DO
+        N = State["order"][I]
+        IF State["tabs"][N]["dirty"] THEN
+            Answer = G.yes_no_cancel("${BaseTitle(N)} has unsaved changes.\nSave before exiting?",
+                                     "Notepad 1")
+            IF Answer == "cancel" THEN
+                RETURN
+            END IF
+            IF Answer == "yes" THEN
+                SaveTab(N)
+            END IF
+        END IF
+    END FOR
+    G.quit_app()
+END SUB
+
+# ----------------------------------------------------------------------------
+# Menu handlers: edit
+# ----------------------------------------------------------------------------
+SUB DoUndo(E)
+    IF TabCount() > 0 THEN
+        G.editor_undo(ActiveEd())
+    END IF
+END SUB
+
+SUB DoRedo(E)
+    IF TabCount() > 0 THEN
+        G.editor_redo(ActiveEd())
+    END IF
+END SUB
+
+SUB DoCut(E)
+    IF TabCount() > 0 THEN
+        G.editor_cut(ActiveEd())
+    END IF
+END SUB
+
+SUB DoCopy(E)
+    IF TabCount() > 0 THEN
+        G.editor_copy(ActiveEd())
+    END IF
+END SUB
+
+SUB DoPaste(E)
+    IF TabCount() > 0 THEN
+        G.editor_paste(ActiveEd())
+    END IF
+END SUB
+
+SUB DoSelectAll(E)
+    IF TabCount() > 0 THEN
+        G.editor_select_all(ActiveEd())
+    END IF
+END SUB
+
+SUB ShowFind(E)
+    IF TabCount() > 0 THEN
+        G.find_replace_dialog(ActiveEd(), "Find / Replace")
+    END IF
+END SUB
+
+SUB DoGotoLine(E)
+    IF TabCount() == 0 THEN
+        RETURN
+    END IF
+    Ed = ActiveEd()
+    MaxLine = G.editor_line_from_pos(Ed, len(G.editor_get_text(Ed)))
+    R = G.number_dialog("Go to line:", "Go To Line", 1, 1, MaxLine, "win")
+    IF R != NULL THEN
+        G.editor_goto_line(Ed, int(R))
+    END IF
+END SUB
+
+SUB DoTimeDate(E)
+    IF TabCount() == 0 THEN
+        RETURN
+    END IF
+    Now = DT.datetime.now().strftime("%H:%M %m/%d/%Y")
+    G.editor_insert(ActiveEd(), Now)
+END SUB
+
+# ----------------------------------------------------------------------------
+# Menu handlers: format (font and colours)
+# ----------------------------------------------------------------------------
+SUB ToggleWrap(E)
+    State["wrap"] = NOT State["wrap"]
+    Mode = "none"
+    IF State["wrap"] THEN
+        Mode = "word"
+    END IF
+    FOR I = 0, TabCount() - 1 DO
+        G.editor_set_wrap(State["tabs"][State["order"][I]]["ed"], Mode)
+    END FOR
+    G.menu_check("miWrap", "mView", State["wrap"])
+END SUB
+
+SUB ApplyFontPick(E)
+    F = G.fontpicker_value("fpick")
+    IF F == NULL THEN
+        RETURN
+    END IF
+    State["font_face"] = F.GetFaceName()
+    State["font_size"] = int(F.GetPointSize())
+    ApplyPrefsAll()
+    G.window_hide("prefwin")
+END SUB
+
+SUB DoChangeFont(E)
+    IF G._engine.widgets.get("prefwin") == NULL THEN
+        G.window_open(name="prefwin", title="Choose Font", size=(420, 140))
+        G.fontpicker("fpick", owner="prefwin", value={"face": State["font_face"],
+                                                      "size": State["font_size"]})
+        G.button("fpok", owner="prefwin", text="Apply", on_click=ApplyFontPick)
+    END IF
+    G.window_show("prefwin")
+    G.window_raise("prefwin")
+END SUB
+
+SUB ApplyFgPick(E)
+    State["fg"] = G.colorpicker_value("cpick_fg")
+    ApplyPrefsAll()
+    G.window_hide("colwin")
+END SUB
+
+SUB ApplyBgPick(E)
+    State["bg"] = G.colorpicker_value("cpick_bg")
+    ApplyPrefsAll()
+    G.window_hide("colwin")
+END SUB
+
+SUB DoChangeFg(E)
+    IF G._engine.widgets.get("colwin") == NULL THEN
+        G.window_open(name="colwin", title="Colours", size=(420, 160))
+        G.colorpicker("cpick_fg", owner="colwin", value=State["fg"])
+        G.button("cfgok", owner="colwin", text="Apply Text Colour",
+                 on_click=ApplyFgPick)
+        G.colorpicker("cpick_bg", owner="colwin", value=State["bg"])
+        G.button("cbgok", owner="colwin", text="Apply Background Colour",
+                 on_click=ApplyBgPick)
+    END IF
+    G.window_show("colwin")
+    G.window_raise("colwin")
+END SUB
+
+# ----------------------------------------------------------------------------
+# Menu handlers: help
+# ----------------------------------------------------------------------------
+SUB AboutApp(E)
+    G.alert("Notepad 1\n\nA multi-tab notepad written in the pylua\nBASIC dialect using the yabgui API.\n\nRecent files, find / replace, font and colour\npreferences, goto line and time / date insert.",
+            "About Notepad 1")
+END SUB
+
+# ----------------------------------------------------------------------------
+# Build the UI
+# ----------------------------------------------------------------------------
+G.window_open(name="win", title="Untitled - Notepad 1", size=(850, 650),
+              min_size=(600, 400))
+
+G.menu("mFile", "win", "&File")
+G.menu_item("miNew", "mFile", "&New\tCtrl+N", NewTab)
+G.menu_item("miOpen", "mFile", "&Open...\tCtrl+O", OpenTab)
+G.menu_item("miSepF1", "mFile", "-", NULL, kind="separator")
+G.submenu("mRecent", "mFile", "&Recent Files")
+RECENT_HANDLERS = [OpenRecent0, OpenRecent1, OpenRecent2, OpenRecent3,
+                   OpenRecent4, OpenRecent5, OpenRecent6, OpenRecent7,
+                   OpenRecent8, OpenRecent9]
+FOR I = 0, 9 DO
+    G.menu_item("mri_" + string(I), "mRecent", "-", RECENT_HANDLERS[I],
+                enabled=false)
+END FOR
+G.menu_item("miSepF2", "mFile", "-", NULL, kind="separator")
+G.menu_item("miSave", "mFile", "&Save\tCtrl+S", SaveFile)
+G.menu_item("miSaveAs", "mFile", "Save &As...\tCtrl+Shift+S", SaveFileAs)
+G.menu_item("miSaveAll", "mFile", "Sa&ve All\tCtrl+Shift+A", SaveAllTabs)
+G.menu_item("miSepF3", "mFile", "-", NULL, kind="separator")
+G.menu_item("miClose", "mFile", "&Close Tab\tCtrl+W", CloseTab)
+G.menu_item("miExit", "mFile", "E&xit\tAlt+F4", ExitApp)
+
+G.menu("mEdit", "win", "&Edit")
+G.menu_item("miUndo", "mEdit", "&Undo\tCtrl+Z", DoUndo)
+G.menu_item("miRedo", "mEdit", "&Redo\tCtrl+Y", DoRedo)
+G.menu_item("miSepE1", "mEdit", "-", NULL, kind="separator")
+G.menu_item("miCut", "mEdit", "Cu&t\tCtrl+X", DoCut)
+G.menu_item("miCopy", "mEdit", "&Copy\tCtrl+C", DoCopy)
+G.menu_item("miPaste", "mEdit", "&Paste\tCtrl+V", DoPaste)
+G.menu_item("miSepE2", "mEdit", "-", NULL, kind="separator")
+G.menu_item("miSelAll", "mEdit", "Select &All\tCtrl+A", DoSelectAll)
+G.menu_item("miFind", "mEdit", "&Find / Replace...\tCtrl+F", ShowFind)
+G.menu_item("miGoto", "mEdit", "&Go To Line...\tCtrl+G", DoGotoLine)
+G.menu_item("miSepE3", "mEdit", "-", NULL, kind="separator")
+G.menu_item("miTimeDate", "mEdit", "Time / &Date\tF5", DoTimeDate)
+
+G.menu("mFormat", "win", "F&ormat")
+G.menu_item("miWrap", "mFormat", "&Word Wrap", ToggleWrap,
+            kind="check", checked=false)
+G.menu_item("miSepFo", "mFormat", "-", NULL, kind="separator")
+G.menu_item("miFont", "mFormat", "&Font...", DoChangeFont)
+G.menu_item("miColors", "mFormat", "&Colours...", DoChangeFg)
+
+G.menu("mHelp", "win", "&Help")
+G.menu_item("miAbout", "mHelp", "&About", AboutApp)
+
+G.toolbar("tb", "win", style="horz_text")
+G.toolbar_button("tb_new", "tb", "New", NULL, NewTab, "New tab (Ctrl+N)", "button", "new")
+G.toolbar_button("tb_open", "tb", "Open", NULL, OpenTab, "Open (Ctrl+O)", "button", "open")
+G.toolbar_button("tb_save", "tb", "Save", NULL, SaveFile, "Save (Ctrl+S)", "button", "save")
+G.toolbar_button("tb_close", "tb", "Close Tab", NULL, CloseTab, "Close tab (Ctrl+W)", "button", "close")
+G.toolbar_button("tb_sep1", "tb", "", NULL, NULL, "", "separator")
+G.toolbar_button("tb_undo", "tb", "Undo", NULL, DoUndo, "Undo (Ctrl+Z)", "button", "undo")
+G.toolbar_button("tb_redo", "tb", "Redo", NULL, DoRedo, "Redo (Ctrl+Y)", "button", "redo")
+G.toolbar_button("tb_sep2", "tb", "", NULL, NULL, "", "separator")
+G.toolbar_button("tb_cut", "tb", "Cut", NULL, DoCut, "Cut (Ctrl+X)", "button", "cut")
+G.toolbar_button("tb_copy", "tb", "Copy", NULL, DoCopy, "Copy (Ctrl+C)", "button", "copy")
+G.toolbar_button("tb_paste", "tb", "Paste", NULL, DoPaste, "Paste (Ctrl+V)", "button", "paste")
+G.toolbar_button("tb_sep3", "tb", "", NULL, NULL, "", "separator")
+G.toolbar_button("tb_find", "tb", "Find", NULL, ShowFind, "Find / Replace (Ctrl+F)", "button", "find")
+
+G.statusbar("win", 2, [-3, -1], "Ready")
+
+G.tabview("tabs", owner="win", style="top", expand=true, proportion=1)
+G.bind("tabs", "page_changed", OnTabChanged)
+
+G.shortcut("win", "Ctrl+N", NewTab)
+G.shortcut("win", "Ctrl+O", OpenTab)
+G.shortcut("win", "Ctrl+S", SaveFile)
+G.shortcut("win", "Ctrl+W", CloseTab)
+G.shortcut("win", "Ctrl+X", DoCut)
+G.shortcut("win", "Ctrl+C", DoCopy)
+G.shortcut("win", "Ctrl+V", DoPaste)
+G.shortcut("win", "Ctrl+A", DoSelectAll)
+G.shortcut("win", "Ctrl+F", ShowFind)
+G.shortcut("win", "Ctrl+G", DoGotoLine)
+G.shortcut("win", "Ctrl+Z", DoUndo)
+G.shortcut("win", "Ctrl+Y", DoRedo)
+G.shortcut("win", "F5", DoTimeDate)
+
+LoadRecent()
+RefreshRecent()
+DoNewTab("", "", "")
+
+G.run()
