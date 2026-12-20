@@ -702,15 +702,17 @@ SUB HelpContents(E)
                       size=(1000, 720))
         Created = G.webview("helpview", owner="helpwin")
         IF Created == NULL THEN
-            G.htmlview("helpview", owner="helpwin")
+            # no HTML5 webview: open the manual in the default browser
+            import webbrowser AS WB
+            WB.open("file:///" + Path.replace("\\", "/"))
+            G.statusbar_set("win", "Help opened in your browser", 0)
+            RETURN
         END IF
     END IF
     G.window_show("helpwin")
     G.window_raise("helpwin")
     Url = "file://" + OS.path.normpath(Path)
-    IF NOT G.webview_load("helpview", Url) THEN
-        G.htmlview_load("helpview", Path)
-    END IF
+    G.webview_load("helpview", Url)
 END SUB
 
 SUB AboutApp(E)

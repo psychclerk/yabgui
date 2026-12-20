@@ -13,11 +13,12 @@ body {
   margin: 0; background: var(--bg); color: var(--text);
   font: 14px/1.55 "Segoe UI", Arial, sans-serif;
 }
-#wrap { display: flex; min-height: 100vh; }
-nav {
-  width: 260px; background: var(--panel); padding: 12px;
-  position: sticky; top: 0; height: 100vh; overflow-y: auto; flex-shrink: 0;
+#wrap { width: 100%; border-collapse: collapse; }
+#navcell {
+  width: 260px; background: var(--panel); vertical-align: top;
+  border-right: 2px solid #5555ff;
 }
+nav { padding: 12px; }
 #search {
   width: 100%; padding: 6px; margin-bottom: 10px; border: 1px solid #55f;
   background: var(--codebg); color: var(--text); font: 13px Consolas, monospace;
@@ -29,7 +30,8 @@ nav {
 nav ul { list-style: none; margin: 2px 0 8px; padding-left: 12px; }
 nav li a { color: var(--link); text-decoration: none; font-size: 12.5px; }
 nav li a:hover { text-decoration: underline; }
-main { flex: 1; padding: 20px 32px; max-width: 980px; }
+main { padding: 20px 32px; }
+#maincell { vertical-align: top; }
 h1 {
   color: var(--head); font-size: 24px; border-bottom: 3px double #ffff55;
   padding-bottom: 6px;
@@ -65,11 +67,11 @@ table.params th { background: #3333aa; color: var(--head); }
 p.doc { color: #ccccff; margin-top: 2px; }
 p.note { color: var(--note); font-style: italic; }
 #top { color: var(--link); }
-@media (max-width: 800px) { nav { display: none; } }
 </style>
 </head>
 <body>
-<div id="wrap">
+<table id="wrap"><tr>
+<td id="navcell">
 <nav>
   <input id="search" placeholder="filter help..." oninput="filter(this.value)">
   <div><a href="#top" id="top">Back to top</a></div>
@@ -551,6 +553,7 @@ p.note { color: var(--note); font-style: italic; }
 <li><a href="#themes-state-settingsfn-settings_save">settings_save</a></li>
 </ul></div>
 </nav>
+</td><td id="maincell">
 <main>
 <h1 id="top">pylua BASIC + yabgui &mdash; Help Manual</h1>
 <p>Welcome! This manual covers the <b>pylua BASIC dialect</b> (the language)
@@ -5647,7 +5650,7 @@ State = G.load_state(&quot;myapp&quot;)</pre>
 <pre class="code">G.settings_save(path=&#x27;settings.json&#x27;)</pre>
 </div>
 </main>
-</div>
+</td></tr></table>
 <script>
 function filter(q) {
   q = q.toLowerCase();
