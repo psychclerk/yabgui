@@ -379,49 +379,13 @@ FUNCTION OpenRecentAt(I)
     RETURN OpenPath(P)
 END FUNCTION
 
-SUB OpenRecent0(E)
-    OpenRecentAt(0)
-END SUB
-
-SUB OpenRecent1(E)
-    OpenRecentAt(1)
-END SUB
-
-SUB OpenRecent2(E)
-    OpenRecentAt(2)
-END SUB
-
-SUB OpenRecent3(E)
-    OpenRecentAt(3)
-END SUB
-
-SUB OpenRecent4(E)
-    OpenRecentAt(4)
-END SUB
-
-SUB OpenRecent5(E)
-    OpenRecentAt(5)
-END SUB
-
-SUB OpenRecent6(E)
-    OpenRecentAt(6)
-END SUB
-
-SUB OpenRecent7(E)
-    OpenRecentAt(7)
-END SUB
-
-SUB OpenRecent8(E)
-    OpenRecentAt(8)
-END SUB
-
-SUB OpenRecent9(E)
-    OpenRecentAt(9)
-END SUB
-
 # ----------------------------------------------------------------------------
 # Menu handlers: file
 # ----------------------------------------------------------------------------
+FUNCTION MakeRecentHandler(I)
+    RETURN LAMBDA E: OpenRecentAt(I)
+END FUNCTION
+
 SUB NewTab(E)
     CheckSave(CurrentEdName())
     DoNewTab("", "", "")
@@ -645,12 +609,9 @@ G.menu_item("miNew", "mFile", "&New\tCtrl+N", NewTab)
 G.menu_item("miOpen", "mFile", "&Open...\tCtrl+O", OpenTab)
 G.menu_item("miSepF1", "mFile", "-", NULL, kind="separator")
 G.submenu("mRecent", "mFile", "&Recent Files")
-RECENT_HANDLERS = [OpenRecent0, OpenRecent1, OpenRecent2, OpenRecent3,
-                   OpenRecent4, OpenRecent5, OpenRecent6, OpenRecent7,
-                   OpenRecent8, OpenRecent9]
 FOR I = 0, 9 DO
-    G.menu_item("mri_" + string(I), "mRecent", "-", RECENT_HANDLERS[I],
-                enabled=false)
+    G.menu_item("mri_" + string(I), "mRecent", "-",
+                MakeRecentHandler(I), enabled=false)
 END FOR
 G.menu_item("miSepF2", "mFile", "-", NULL, kind="separator")
 G.menu_item("miSave", "mFile", "&Save\tCtrl+S", SaveFile)
