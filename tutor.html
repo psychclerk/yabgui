@@ -658,6 +658,25 @@ G.text("l2", owner="grid", text="Password:")
 G.textedit("p", owner="grid", expand=true, password=true)</pre>
 <p class="note"><code>growable=[1]</code> means column 1 (the edit
 boxes) absorbs the extra width - the labels stay compact.</p>
+
+<h4>Colouring your app</h4>
+<p>Every widget accepts <code>fgcolor=</code> (text/foreground) and
+<code>bgcolor=</code> (background). Colours can be hex strings, colour
+names, or the built-in constants:</p>
+<pre class="code">G.panel("hdr", owner="win", bgcolor=G.COLORS["navy"])
+G.text("title", owner="hdr", text="My App", fgcolor=G.WHITE,
+       font_size=18, border=8)
+G.button("save", owner="form", text="Save",
+         fgcolor=G.WHITE, bgcolor=G.COLORS["green"])
+G.button("del", owner="form", text="Delete",
+         fgcolor=G.WHITE, bgcolor=G.RED)
+G.textedit("notes", owner="form", fgcolor="#333333",
+           bgcolor="cream")          # colour names work as strings too</pre>
+<p>About 40 names are built in - <code>G.RED</code>, <code>G.NAVY</code>,
+<code>G.COLORS["sky"]</code>, <code>G.COLORS["mint"]</code>, ... (full
+list under "Colour constants" in the Help Manual). Changing a colour
+later works the same way as changing text:</p>
+<pre class="code">G.set_prop("lbl_status", "fgcolor", G.RED)   # or "bgcolor"</pre>
 <h4>Try it</h4>
 <p class="note">Rebuild lesson 10's notes app with a toolbar row, the
 editor in a splitter, and a sidebar panel listing recent files.</p>

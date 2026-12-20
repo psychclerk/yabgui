@@ -7462,6 +7462,12 @@ def banner(name: str, owner: str, title: str, subtitle: str = "",
 def _set_prop_safe(w: Any, prop: str, value: Any) -> bool:
     p = prop.lower()
     try:
+        if p in ("fgcolor", "fg", "color", "foreground"):
+            w.SetForegroundColour(_wx_colour(value))
+            return True
+        if p in ("bgcolor", "bg", "background"):
+            w.SetBackgroundColour(_wx_colour(value))
+            return True
         # type-specific first
         if isinstance(w, wx.html.HtmlWindow):
             if p in ("html", "page", "text", "content"):
@@ -7743,6 +7749,10 @@ def _get_prop_safe(w: Any, prop: str) -> Any:
                     return sel
             if hasattr(w, "GetSelection"):
                 return w.GetSelection()
+        elif p in ("fgcolor", "fg", "color", "foreground"):
+            return w.GetForegroundColour()
+        elif p in ("bgcolor", "bg", "background"):
+            return w.GetBackgroundColour()
         elif p == "enabled":
             return w.IsEnabled()
         elif p in ("visible", "shown"):
