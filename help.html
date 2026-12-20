@@ -77,12 +77,14 @@ p.note { color: var(--note); font-style: italic; }
 <li><a href="#lang-start">Getting Started</a></li>
 <li><a href="#lang-vars">Variables &amp; Types</a></li>
 <li><a href="#lang-ops">Operators</a></li>
+<li><a href="#lang-comments">Comments</a></li>
 <li><a href="#lang-flow">Control Flow</a></li>
 <li><a href="#lang-loops">Loops</a></li>
 <li><a href="#lang-subs">SUB, FUNCTION &amp; LAMBDA</a></li>
 <li><a href="#lang-strings">Strings</a></li>
 <li><a href="#lang-colls">Lists &amp; Dictionaries</a></li>
 <li><a href="#lang-try">Error Handling (TRY/CATCH)</a></li>
+<li><a href="#lang-classes">Classes</a></li>
 <li><a href="#lang-builtins">Builtins &amp; Modules</a></li>
 </ul></div>
 <div class="group"><div class="gtitle">App &amp; Windows</div><ul>
@@ -558,59 +560,98 @@ examples. Use the filter box or the index on the left to find a function.</p>
 
 <div class="entry" id="lang-start">
 <h3>Getting Started</h3>
-<p>A pylua BASIC program is a plain <b>.txt</b> file run with
-<code>python pylua.py myapp.txt</code>. Import yabgui once and every GUI
-function lives on the module object <b>G</b>:</p>
+<p>A pylua BASIC program is a plain <b>.txt</b> file. Run it with:</p>
+<pre>python pylua.py myapp.txt          # interpreted
+python pylua.py --jit myapp.txt    # transpiled to Python, then run</pre>
+<p>Import yabgui once - every GUI function lives on the module object
+<b>G</b>. A minimal app:</p>
 <pre>import yabgui AS G
 
+SUB OnHello(E)
+    G.alert("Hello from pylua BASIC!")
+END SUB
+
 G.window_open(name="win", title="Hello", size=(400, 300))
-G.text("msg", owner="win", text="Hello from pylua BASIC!")
-G.run()</pre>
-<p>Rules of the dialect: statements are UPPERCASE keywords (SUB, IF, FOR,
-WHILE); module names, method names and keyword arguments stay lowercase;
-booleans are <code>true</code> / <code>false</code>; <code>#</code> or
-<code>REM</code> start a comment; <code>"${expr}"</code> interpolates values
-into strings.</p>
+G.button("b", owner="win", text="Say hello", on_click=OnHello)
+G.run()          # starts the event loop - always last</pre>
+<p>Program structure: imports at the top, then <b>State</b> dicts, then
+<b>SUB</b>/<b>FUNCTION</b> definitions, then widget creation calls, then
+<code>G.run()</code>. Handlers are passed by value (pass the SUB name, no
+quotes, no parentheses).</p>
 </div>
 
 <div class="entry" id="lang-vars">
 <h3>Variables &amp; Types</h3>
-<p>Variables are declared by assignment - no DIM needed. Numbers are floats,
-text is strings, plus lists <code>{}</code>... lists use <code>[]</code> and
-dicts use <code>{"key": value}</code>.</p>
-<pre>Name = "Jagdish"
-Age = 30
-Pi = 3.14
-Flags = true
-Items = ["a", "b", "c"]
-Info = {"user": Name, "age": Age}
+<p>Variables appear on first assignment - no DIM. Types: numbers (int and
+float), strings, booleans, <code>NULL</code> (the absent value), lists and
+dicts.</p>
+<pre>Name = "Jagdish"        # string
+Age = 30                # int
+Pi = 3.14               # float
+Flags = true            # boolean (also false)
+Missing = NULL          # absent / not found
 
-PRINT("Hello " + Name)          REM concat with +
-PRINT("Age: ${Age}")            REM or interpolate</pre>
-<p class="note">A SUB body cannot rebind a module-level variable - mutate a
-dict instead: <code>State["count"] = State["count"] + 1</code>.</p>
+Items = ["a", "b", "c"]             # list
+Info = {"user": Name, "age": Age}   # dict
+
+PRINT(TYPE(1.5))        # check a type: float, str, bool, dict, list...</pre>
+<p>Convert between types: <code>INT("42")</code>, <code>FLOAT("3.5")</code>,
+<code>STRING(42)</code>.</p>
+<p class="note">Truthiness: empty string, zero, empty list/dict and NULL are
+falsey; everything else is truthy. Compare against NULL with
+<code>== NULL</code>, e.g. <code>IF D.get("k") == NULL THEN</code>.</p>
+<p class="note">A SUB or FUNCTION body cannot rebind a module-level variable
+(assignment creates a local). Mutate a dict instead:
+<code>State["count"] = State["count"] + 1</code>.</p>
 </div>
 
 <div class="entry" id="lang-ops">
 <h3>Operators</h3>
-<pre>x = 5 + 2 * 3          REM arithmetic: + - * / MOD
-IF x == 11 THEN ...    REM compare: ==  !=  &lt;  &gt;  &lt;=  &gt;=
-IF a AND b THEN ...    REM logic: AND OR NOT
-s = s + "!"            REM string concat
-n = INT("42")          REM convert: INT() FLOAT() STRING()</pre>
-<p>There is no <code>!</code> and no <code>!=</code> shorthand for NOT-equal
-in some builds - prefer <code>NOT (a == b)</code>.</p>
+<pre>a + b          # add (numbers) / concatenate (strings)
+a - b          # subtract
+a * b          # multiply / repeat a string: "ab" * 3
+a / b          # true division (gives float)
+a // b         # integer division: 7 // 2 = 3
+a % b          # remainder: 7 % 3 = 1
+a ** b         # power: 2 ** 10 = 1024
+-a             # negate
+
+a == b         # equal (works for strings, NULL, ...)
+a != b         # not equal
+a &lt; b   a &gt; b   a &lt;= b   a &gt;= b
+
+NOT a          # logical not
+a AND b        # logical and (short-circuit)
+a OR b         # logical or (short-circuit)
+
+X += 5         # compound assign: also -= *= /=</pre>
+<p class="note">There is no MOD keyword - use <code>%</code>. There is no
+<code>!</code> - use <code>NOT</code>.</p>
+</div>
+
+<div class="entry" id="lang-comments">
+<h3>Comments</h3>
+<pre># this is always a comment
+X = 1          # so is this (after code)
+
+REM this may work in simple cases, but REM is not a real
+REM comment keyword - the words after it are parsed as
+# identifiers and can trip the parser (for example a comma
+# or the word "for"). Prefer # everywhere.</pre>
+<p class="note">Rule of thumb: always use <code>#</code>.</p>
 </div>
 
 <div class="entry" id="lang-flow">
 <h3>Control Flow</h3>
 <pre>IF x &gt; 10 THEN
     PRINT("big")
-ELSE IF x &gt; 5 THEN
+ELSE IF x &gt; 5 THEN        # ELSE IF - two words, same line
     PRINT("medium")
 ELSE
     PRINT("small")
 END IF
+
+IF done THEN BREAK END IF     # compact one-line form
 
 SELECT CASE State["mode"]
     CASE "run"
@@ -620,29 +661,39 @@ SELECT CASE State["mode"]
     CASE ELSE
         PRINT("unknown")
 END SELECT</pre>
+<p class="note">Every IF needs its own END IF. The ELSE IF keyword is two
+words - a single ELSEIF token is not supported.</p>
 </div>
 
 <div class="entry" id="lang-loops">
 <h3>Loops</h3>
-<pre>FOR I = 0, 9 DO
-    PRINT(I)                    REM 0 through 9
+<pre>FOR I = 0, 9 DO             # counts 0, 1, ... 9 (inclusive)
+    PRINT(I)
 END FOR
 
-FOR X IN Names DO               REM for-each over a list or dict
+FOR X IN Names DO           # lists: each element
     PRINT(X)
 END FOR
 
+FOR K IN Person DO          # dicts: each key
+    PRINT(K + "=" + STRING(Person[K]))
+END FOR
+
 WHILE running DO
-    IF done THEN
-        BREAK
+    IF error THEN
+        BREAK               # leave the loop
+    END IF
+    IF skip THEN
+        CONTINUE            # next iteration
     END IF
 END WHILE</pre>
 </div>
 
 <div class="entry" id="lang-subs">
 <h3>SUB, FUNCTION &amp; LAMBDA</h3>
-<p>A <b>SUB</b> is a procedure (used as an event handler); a <b>FUNCTION</b>
-returns a value. Event handlers receive the wx event as parameter E.</p>
+<p>A <b>SUB</b> is a procedure - yabgui event handlers are SUBs and receive
+the wx event as their parameter (named E by convention). A <b>FUNCTION</b>
+returns a value with RETURN.</p>
 <pre>SUB OnClick(E)
     G.alert("Clicked!")
 END SUB
@@ -651,45 +702,75 @@ FUNCTION Add(A, B)
     RETURN A + B
 END FUNCTION
 
-REM a factory returning a LAMBDA binds its argument per call:
-FUNCTION MakeHandler(I)
-    RETURN LAMBDA E: G.alert("item ${I}")
-END FUNCTION</pre>
-<p class="note"><b>Careful:</b> a bare LAMBDA inside a loop captures the loop
-<i>variable</i>, not its value - every lambda would see the final index. Use
-a factory FUNCTION (above) to bind one value per call.</p>
+FUNCTION Greet(Name, Greeting="Hello")     # default parameter
+    RETURN Greeting + " " + Name
+END FUNCTION
+
+PRINT(Greet("Ann"))                # Hello Ann
+PRINT(Greet("Ann", Greeting="Yo")) # keyword argument
+G.button("b", owner="win", text="OK", on_click=OnClick)</pre>
+<p><b>LAMBDA</b> is a one-expression function, handy for handlers:</p>
+<pre>G.button("b", owner="win", text="Reset",
+         on_click=LAMBDA E: G.editor_set_text("code", ""))</pre>
+<p class="note"><b>Closure gotcha:</b> a LAMBDA inside a loop captures the
+loop <i>variable</i>, not its value - every lambda sees the final index.
+Bind one value per call with a factory FUNCTION:</p>
+<pre>FUNCTION MakeHandler(I)          # I is bound per call
+    RETURN LAMBDA E: OpenRecentAt(I)
+END FUNCTION
+
+FOR I = 0, 9 DO
+    G.menu_item("mri_" + STRING(I), "m", "-", MakeHandler(I))
+END FOR</pre>
+<p class="note">Recursion works: a FUNCTION may call itself.</p>
 </div>
 
 <div class="entry" id="lang-strings">
 <h3>Strings</h3>
 <pre>s = "Hello World"
-t = s.lower()               REM method calls stay lowercase
+t = s.lower()                  # also upper, title, strip, lstrip, rstrip
 u = s.replace("World", "pylua")
-parts = "a,b,c".split(",")
+i = s.find("World")            # 0-based index, -1 if absent
+parts = "a,b,c".split(",")     # -&gt; ["a", "b", "c"]
+joined = "-".join(["a", "b"])  # -&gt; "a-b"
+flag = s.startswith("He")      # also endswith
+sub = s[0:5]                   # slicing -&gt; "Hello"
+ch = s[0]                      # single character
 n = LEN(s)
-i = s.find("World")         REM 0-based index, -1 if absent
-line = s.strip()</pre>
-<p>Interpolation: <code>"${expr}"</code> evaluates <code>expr</code> and
-inserts it: <code>PRINT("total: ${a + b}")</code>.</p>
-<p>To build a path with quotes inside a string, concatenate -
-<code>"</code> escapes are not supported in the dialect.</p>
+
+PRINT("total: ${a + b}")            # ${expr} interpolation
+PRINT("key=%s val=%d" % ("a", 5))   # printf-style formatting</pre>
+<p class="note"><b>Pitfalls:</b> escape sequences like <code>"</code> are
+not supported in the dialect - prefer single quotes inside double-quoted
+text, or concatenate. Also <code>+</code> only joins strings to strings -
+convert numbers first with <code>STRING(42)</code> or use
+<code>"${42}"</code>.</p>
 </div>
 
 <div class="entry" id="lang-colls">
 <h3>Lists &amp; Dictionaries</h3>
 <pre>Items = [3, 1, 2]
-Items.append(4)
-Items.sort()
+Items.append(4)                # add at the end
+Items.insert(0, "first")       # add at a position
+Last = Items.pop()             # remove and return the last
+Items.remove(1)                # remove by value (first match)
+Items.sort()                   # in place
 N = LEN(Items)
-X = Items[0]                REM 0-based index
-Sub = Items[0:2]            REM slice
+Sub = Items[1:3]               # slice
+X = Items[0]                   # 0-based index
+Items[0] = 99                  # replace
 
 Person = {"name": "Ann", "age": 30}
 PRINT(Person["name"])
-Person["age"] = 31
-IF Person.get("job") == NULL THEN
-    PRINT("no job key")
-END IF</pre>
+Person["age"] = 31             # set or overwrite
+Person["job"] = "dev"          # add a new key
+IF Person.get("nick") == NULL THEN   # safe read
+    PRINT("no nickname")
+END IF
+Keys = Person.keys()           # also Person.values()</pre>
+<p>Lists and dicts nest freely - the backbone of pylua GUI programs:</p>
+<pre>State = {"tabs": {}, "order": [], "active": 0}
+State["tabs"]["tab_1"] = {"path": "", "dirty": false}</pre>
 </div>
 
 <div class="entry" id="lang-try">
@@ -698,27 +779,66 @@ END IF</pre>
     F = open(path, "r", encoding="utf-8")
     Text = F.read()
     F.close()
-CATCH Err
+CATCH Err                       # binds the exception message to Err
     G.alert("Could not read: " + STRING(Err), "Error", "error")
+FINALLY
+    PRINT("always runs")
+END TRY
+
+TRY
+    RAISE ValueError("custom problem")
+CATCH Exception AS E            # typed catch form
+    PRINT("caught: ${E}")
 END TRY</pre>
+<p class="note">Use <code>CATCH Err</code> for a message or
+<code>CATCH Exception AS E</code> for the exception object. yabgui event
+handlers swallow exceptions into the console - a TRY inside your handler
+gives nicer alerts.</p>
+</div>
+
+<div class="entry" id="lang-classes">
+<h3>Classes</h3>
+<p>The dialect supports Python-style classes with
+<code>__init__</code> and <code>self</code>:</p>
+<pre>CLASS Animal
+    FUNCTION __init__(self, name)
+        self.name = name
+    END FUNCTION
+
+    FUNCTION speak(self)
+        RETURN self.name + " makes a sound"
+    END FUNCTION
+END CLASS
+
+A = Animal("Rex")
+PRINT(A.speak())               # Rex makes a sound</pre>
 </div>
 
 <div class="entry" id="lang-builtins">
 <h3>Builtins &amp; Modules</h3>
-<p>Builtins (case-insensitive): <code>PRINT(x)</code>, <code>LEN(x)</code>,
-<code>STRING(x)</code>, <code>INT(x)</code>, <code>FLOAT(x)</code>,
-<code>ABS(x)</code>, <code>MIN(a, b)</code>, <code>MAX(a, b)</code>,
-<code>RANGE(n)</code>, <code>TYPE(x)</code>.</p>
-<p>Python modules are imported with lowercase names and used normally:</p>
+<p>Builtins (case-insensitive, always with parentheses):
+<code>PRINT(x)</code>, <code>LEN(x)</code>, <code>STRING(x)</code>,
+<code>INT(x)</code>, <code>FLOAT(x)</code>, <code>ABS(x)</code>,
+<code>MIN(a, b)</code>, <code>MAX(a, b)</code>, <code>RANGE(n)</code>,
+<code>TYPE(x)</code>.</p>
+<p>Python modules are imported with lowercase names and aliased with
+<code>AS</code>. The module object, its functions and constants are used
+exactly as in Python:</p>
 <pre>import os AS OS
 import sys AS SYS
+import time AS TIME
 import subprocess AS SP
+import datetime AS DT
 
-PRINT(OS.getcwd())
-IF SYS.argv[0].endswith("pylua.py") THEN
-    PRINT("launched via the interpreter")
-END IF
-SP.Popen([SYS.executable, "other.txt"])</pre>
+PRINT(OS.getcwd())                 # current directory
+PRINT(OS.path.exists("app.txt"))   # file test
+P = OS.path.join(dir, "file.txt")  # build a path
+PRINT(TIME.strftime("%H:%M:%S"))   # formatted time
+SP.Popen(["notepad"])              # start another program
+Now = DT.datetime.now().strftime("%H:%M %m/%d/%Y")</pre>
+<p class="note">Module and member names stay lowercase - only statement
+keywords and builtins are uppercase. Methods are called with parentheses:
+<code>OS.path.basename(P)</code>.</p>
 </div>
 
 <h2 id="g-app-windows">App &amp; Windows</h2>
