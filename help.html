@@ -1980,13 +1980,16 @@ G.button(&quot;small&quot;, owner=&quot;panel1&quot;, text=&quot;+&quot;, size=(
 
 <div class="entry" id="buttons-basic-widgetsfn-label">
 <h3>label</h3>
-<p class="doc">Alias for `text` (kept for readability).</p>
+<p class="doc">Alias for `text` (kept for readability). Accepts both the
+natural `text=` spelling and `text_=` (the content parameter of the text
+function itself).</p>
 <h4>Syntax</h4>
-<pre class="syntax">G.label(name, owner=&#x27;&#x27;, text_=&#x27;&#x27;)</pre>
+<pre class="syntax">G.label(name, owner=&#x27;&#x27;, text_=&#x27;&#x27;)   # text_= also accepts text=</pre>
 <h4>Parameters</h4>
-<table class="params"><tr><th>Parameter</th><th>Default</th><th></th></tr><tr><td><code>name</code></td><td><code></code></td><td>required</td></tr><tr><td><code>owner</code></td><td><code>&#x27;&#x27;</code></td><td>optional</td></tr><tr><td><code>text_</code></td><td><code>&#x27;&#x27;</code></td><td>optional</td></tr><tr><td><code>**kw</code></td><td><code></code></td><td>any extra keyword arguments</td></tr></table>
+<table class="params"><tr><th>Parameter</th><th>Default</th><th></th></tr><tr><td><code>name</code></td><td><code></code></td><td>required</td></tr><tr><td><code>owner</code></td><td><code>&#x27;&#x27;</code></td><td>optional</td></tr><tr><td><code>text_</code></td><td><code>&#x27;&#x27;</code></td><td>optional - `text=` works too</td></tr><tr><td><code>**kw</code></td><td><code></code></td><td>any extra keyword arguments (same as text)</td></tr></table>
 <h4>Example</h4>
-<pre class="code">G.label(name, owner=&#x27;&#x27;, text_=&#x27;&#x27;)</pre>
+<pre class="code">G.label(name="nav_title", owner="navpane", text="Function Navigator")
+G.label(name="lbl", owner="form", text_="Bold label", bold=true)</pre>
 </div>
 
 <div class="entry" id="buttons-basic-widgetsfn-badge">
