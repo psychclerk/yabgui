@@ -36,7 +36,7 @@ import os AS OS
 # ----------------------------------------------------------------------------
 State = {"next": 0, "active": 0, "order": [], "tabs": {}, "wrap": true,
          "plugins": {}, "langmode": "auto", "linenums": true, "bps": false,
-         "fold": false}
+         "fold": false, "nav_shown": true}
 FuncLines = {}          # function name -> 0-based line (active tab)
 WILDCARD = "Text files (*.txt)|*.txt|All files (*.*)|*.*"
 
@@ -713,13 +713,15 @@ SUB ToggleBps(E)
 END SUB
 
 SUB ToggleNav(E)
-    State["nav_shown"] = NOT State["nav_shown"]
+    State["nav_shown"] = NOT State.get("nav_shown", true)
     IF State["nav_shown"] THEN
         G.splitter_split("main", int(G.window_get("win", "size")[0] * 0.85),
                          mode="vertical")
     ELSE
         G.splitter_unsplit("main")
     END IF
+    G.statusbar_set("win", "", 2)
+    UpdateStatus(NULL)
 END SUB
 
 # ----------------------------------------------------------------------------
